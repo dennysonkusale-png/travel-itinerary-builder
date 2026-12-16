@@ -180,6 +180,8 @@
     let html = '<div class="split"><div class="stack">';
     html += '<div class="card"><div class="card-head"><h2>Import a file</h2></div>' +
       '<p class="small muted">Supported: <strong>JSON</strong> (canonical), <strong>ZIP backup</strong> (plain or encrypted), <strong>XML</strong>, <strong>CSV</strong>, <strong>XLSX</strong>, <strong>ICS</strong>, and document sources <strong>DOCX</strong>, <strong>PPTX</strong>, <strong>ODT</strong>, <strong>HTML</strong> for review.</p>' +
+      (window.TIBAndroid ? '<div class="banner" style="margin-bottom:10px">' + APP.ico('info') +
+        '<div>On the phone: tap <strong>Choose file</strong> and pick your backup from <strong>Downloads</strong>. You can also open a .json or .zip backup from the Files app and choose <em>Travel Planner</em> — it lands on this screen.</div></div>' : '') +
       '<div class="row" style="gap:8px"><span class="btn filebtn btn-primary">' + APP.ico('upload') + ' Choose file<input type="file" id="io-import-file" accept=".json,.zip,.xml,.csv,.xlsx,.ics,.docx,.pptx,.odt,.html,.txt"></span>' +
       '<button class="btn" data-act="io-import-clear">Clear</button></div>' +
       '<div class="banner warn" style="margin-top:12px">' + APP.ico('alert') +

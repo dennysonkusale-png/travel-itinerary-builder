@@ -259,6 +259,11 @@
     APP.applyTripTheme(APP.activeTrip());
     await APP.offerLegacyTrips();
     APP.syncPull && APP.syncPull();
+    if (APP.pendingExternalFile) {
+      const pending = APP.pendingExternalFile;
+      APP.pendingExternalFile = null;
+      setTimeout(function () { APP.receiveExternalFile(pending); }, 700);
+    }
   };
 
   APP.signOut = function () {
@@ -468,6 +473,54 @@
       APP.trips = [];
       APP.showAuth(e.message);
     });
+  };
+
+  /* ------------------------------------- files handed over by the Android app */
+  /**
+   * A backup or data file opened from the phone (Files app, mail attachment,
+   * "Share to Travel Planner") arrives here as a File object and goes straight
+   * into the normal Import preview — nothing is written until the user confirms.
+   */
+  APP.receiveExternalFile = function (file) {
+    if (!file) return;
+    if (!AUTH.user) {
+      APP.pendingExternalFile = file;
+      APP.toast('Sign in and the backup will open automatically.', '', 6000);
+      return;
+    }
+    APP.ioState = APP.ioState || {};
+    APP.ioState.tab = 'import';
+    APP.setRoute('io');
+    if (APP.loadImportFile) APP.loadImportFile(file, '');
+  };
+
+  // Called by the Android wrapper: window.TIBImport.receiveFromPath('/incoming/abc.json', name, mime)
+  window.TIBImport = {
+    receiveFromPath: async function (path, name, mime) {
+      try {
+        const res = await fetch('https://appassets.androidplatform.net' + path);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const buf = await res.arrayBuffer();
+        const file = new File([buf], name || 'backup', { type: mime || '' });
+        APP.receiveExternalFile(file);
+        return 'ok';
+      } catch (e) {
+        APP.toast('Could not read that file: ' + e.message, 'err', 6000);
+        return 'error';
+      }
+    },
+    receive: function (name, mime, base64) {
+      try {
+        const bin = atob(base64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        APP.receiveExternalFile(new File([arr], name || 'backup', { type: mime || '' }));
+        return 'ok';
+      } catch (e) {
+        APP.toast('Could not read that file: ' + e.message, 'err', 6000);
+        return 'error';
+      }
+    }
   };
 
   /* ------------------------------------------------------------ email export */

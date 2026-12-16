@@ -2602,6 +2602,11 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     APP.applyTripTheme(APP.activeTrip());
     await APP.offerLegacyTrips();
     APP.syncPull && APP.syncPull();
+    if (APP.pendingExternalFile) {
+      const pending = APP.pendingExternalFile;
+      APP.pendingExternalFile = null;
+      setTimeout(function () { APP.receiveExternalFile(pending); }, 700);
+    }
   };
 
   APP.signOut = function () {
@@ -2811,6 +2816,54 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       APP.trips = [];
       APP.showAuth(e.message);
     });
+  };
+
+  /* ------------------------------------- files handed over by the Android app */
+  /**
+   * A backup or data file opened from the phone (Files app, mail attachment,
+   * "Share to Travel Planner") arrives here as a File object and goes straight
+   * into the normal Import preview — nothing is written until the user confirms.
+   */
+  APP.receiveExternalFile = function (file) {
+    if (!file) return;
+    if (!AUTH.user) {
+      APP.pendingExternalFile = file;
+      APP.toast('Sign in and the backup will open automatically.', '', 6000);
+      return;
+    }
+    APP.ioState = APP.ioState || {};
+    APP.ioState.tab = 'import';
+    APP.setRoute('io');
+    if (APP.loadImportFile) APP.loadImportFile(file, '');
+  };
+
+  // Called by the Android wrapper: window.TIBImport.receiveFromPath('/incoming/abc.json', name, mime)
+  window.TIBImport = {
+    receiveFromPath: async function (path, name, mime) {
+      try {
+        const res = await fetch('https://appassets.androidplatform.net' + path);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const buf = await res.arrayBuffer();
+        const file = new File([buf], name || 'backup', { type: mime || '' });
+        APP.receiveExternalFile(file);
+        return 'ok';
+      } catch (e) {
+        APP.toast('Could not read that file: ' + e.message, 'err', 6000);
+        return 'error';
+      }
+    },
+    receive: function (name, mime, base64) {
+      try {
+        const bin = atob(base64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        APP.receiveExternalFile(new File([arr], name || 'backup', { type: mime || '' }));
+        return 'ok';
+      } catch (e) {
+        APP.toast('Could not read that file: ' + e.message, 'err', 6000);
+        return 'error';
+      }
+    }
   };
 
   /* ------------------------------------------------------------ email export */
@@ -8770,6 +8823,8 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     let html = '<div class="split"><div class="stack">';
     html += '<div class="card"><div class="card-head"><h2>Import a file</h2></div>' +
       '<p class="small muted">Supported: <strong>JSON</strong> (canonical), <strong>ZIP backup</strong> (plain or encrypted), <strong>XML</strong>, <strong>CSV</strong>, <strong>XLSX</strong>, <strong>ICS</strong>, and document sources <strong>DOCX</strong>, <strong>PPTX</strong>, <strong>ODT</strong>, <strong>HTML</strong> for review.</p>' +
+      (window.TIBAndroid ? '<div class="banner" style="margin-bottom:10px">' + APP.ico('info') +
+        '<div>On the phone: tap <strong>Choose file</strong> and pick your backup from <strong>Downloads</strong>. You can also open a .json or .zip backup from the Files app and choose <em>Travel Planner</em> — it lands on this screen.</div></div>' : '') +
       '<div class="row" style="gap:8px"><span class="btn filebtn btn-primary">' + APP.ico('upload') + ' Choose file<input type="file" id="io-import-file" accept=".json,.zip,.xml,.csv,.xlsx,.ics,.docx,.pptx,.odt,.html,.txt"></span>' +
       '<button class="btn" data-act="io-import-clear">Clear</button></div>' +
       '<div class="banner warn" style="margin-top:12px">' + APP.ico('alert') +

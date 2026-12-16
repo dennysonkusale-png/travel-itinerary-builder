@@ -93,6 +93,7 @@ Install: copy the file to the phone, allow “install unknown apps” for your b
 
 - Built by [`.github/workflows/android.yml`](.github/workflows/android.yml) on every change; pushing a `v*` tag publishes a release with the APK attached.
 - Source and build notes: [`android/README.md`](android/README.md).
+- **Bring your trips across:** in the app, *Import / Export → Choose file* and pick a `.json` or `.zip` backup from Downloads — or tap the backup in your Files app and choose **Travel Planner**. It opens the usual preview, so nothing changes until you confirm.
 - Debug-signed, so it is for testing and sharing, **not** the Play Store. A store build needs your own keystore.
 - Printing is not available inside the app (WebView cannot print) — use **Export → PDF**; the app tells you this when you tap Print.
 - Prefer no APK? The PWA installs from Chrome: open the [live demo](#live-demo) → menu → *Add to Home screen*.

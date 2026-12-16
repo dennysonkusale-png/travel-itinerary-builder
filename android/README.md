@@ -39,6 +39,23 @@ such as `v3.0.0-android` publishes a GitHub Release with the APK attached.
 3. Open the file and install. Android may warn that the app is from an unknown
    developer — that is expected for a debug-signed build.
 
+## Importing a backup in the app
+
+Two ways, both landing on the normal Import preview (nothing is written until you confirm):
+
+1. **From inside the app** — Import / Export → *Choose file* → pick the `.json` or `.zip`
+   backup from **Downloads**. The host implements `WebChromeClient.onShowFileChooser`, so
+   the system picker opens (a plain WebView would ignore the tap).
+2. **From the Files app or a mail attachment** — tap the `.json` / `.zip` file and choose
+   **Travel Planner** (or use *Share → Travel Planner*). The host copies the file into its
+   private cache, serves it from `/incoming/` through `WebViewAssetLoader`, and the web
+   layer opens it with `TIBImport.receiveFromPath()`. If nobody is signed in yet, the file
+   is held and opened right after sign-in.
+
+Supported in this flow: JSON, ZIP backup (including password-protected ones), XML, CSV,
+XLSX, ICS. Everything else about importing — preview, duplicate handling, merge/replace/
+skip/keep-both — is the same code as the web app.
+
 ## Notes and limits
 
 - The debug APK is signed with the standard debug key: fine for testing and
