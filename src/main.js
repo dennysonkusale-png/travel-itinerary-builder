@@ -18,6 +18,7 @@
     switch (route) {
       case 'itinerary': APP.bindTimelineDnD(); break;
       case 'trips': APP.bindTripFilters(); break;
+      case 'assistant': APP.bindAssistant(); break;
       case 'budget': APP.drawBudgetCharts(); break;
       case 'destinations': APP.initMap(); break;
       case 'settings': APP.bindSettings(); break;

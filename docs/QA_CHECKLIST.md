@@ -104,6 +104,18 @@
 | 69 | 14 templates in 4 groups, including family, temple/pilgrimage, winter, wedding, monsoon, road trip, international, seniors | Pass |
 | 70 | Adding a template fills the checklist and templates stack | Pass |
 
+### Assistant and voice (v3.5.0)
+| # | Check | Result |
+|---|---|---|
+| 71 | Parser: add activity with date, time, cost, category and place | Pass |
+| 72 | Parser: expense, packing item, day query, money query, FAQ, navigation, help | Pass |
+| 73 | Chat adds the activity to the right day and shows the reply | Pass |
+| 74 | Undo in the chat removes the created item | Pass |
+| 75 | Packing and expense commands land in the trip; money question answers with the total | Pass |
+| 76 | “open budget” navigates; FAQ list renders 17 entries | Pass |
+| 77 | Web speech transcript is executed as a command | Pass |
+| 78 | Native voice bridge is used when the Android host is present | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

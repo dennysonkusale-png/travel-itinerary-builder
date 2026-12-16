@@ -50,11 +50,13 @@ public class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final int REQ_FILE_CHOOSER = 1001;
     private static final int REQ_LOCATION = 1002;
+    private static final int REQ_AUDIO = 1003;
     private GeolocationPermissions.Callback pendingGeoCallback;
     private String pendingGeoOrigin;
     private static final long MAX_IMPORT_BYTES = 40L * 1024 * 1024;
 
     private WebView web;
+    private VoiceBridge voiceBridge;
     private ValueCallback<Uri[]> filePathCallback;
     private String pendingJs;
     private boolean pageReady;
@@ -81,6 +83,8 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
 
         web.addJavascriptInterface(new FileBridge(this), "TIBAndroid");
+        voiceBridge = new VoiceBridge(this);
+        web.addJavascriptInterface(voiceBridge, "TIBNativeVoice");
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -169,6 +173,15 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQ_AUDIO) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted && voiceBridge != null) {
+                voiceBridge.start();
+            } else {
+                emitVoiceError("Microphone permission was denied. Allow it in the app settings, or type instead.");
+            }
+            return;
+        }
         if (requestCode == REQ_LOCATION && pendingGeoCallback != null) {
             boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             pendingGeoCallback.invoke(pendingGeoOrigin, granted, false);
@@ -283,10 +296,29 @@ public class MainActivity extends Activity {
         return name;
     }
 
-    private static String jsString(String value) {
+    static String jsString(String value) {
         if (value == null) return "''";
         return "'" + value.replace("\\", "\\\\").replace("'", "\\'")
                 .replace("\n", "\\n").replace("\r", "") + "'";
+    }
+
+    /* ------------------------------------------------------------------ voice */
+    void requestAudioPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+        }
+    }
+
+    void emitVoice(String text) {
+        if (web == null) return;
+        runOnUiThread(() -> web.evaluateJavascript(
+                "window.TIBVoiceResult&&window.TIBVoiceResult(" + jsString(text) + ")", null));
+    }
+
+    void emitVoiceError(String message) {
+        if (web == null) return;
+        runOnUiThread(() -> web.evaluateJavascript(
+                "window.TIBVoiceError&&window.TIBVoiceError(" + jsString(message) + ")", null));
     }
 
     /* -------------------------------------------------------------- lifecycle */
@@ -307,6 +339,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (voiceBridge != null) voiceBridge.destroy();
         if (web != null) {
             web.setVisibility(View.GONE);
             web.destroy();

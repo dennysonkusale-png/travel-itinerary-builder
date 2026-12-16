@@ -62,6 +62,13 @@ The location picker's **My location** button asks the WebView for the device pos
 `onGeolocationPermissionsShowPrompt`, requests `ACCESS_FINE_LOCATION` from the user the first time, and
 grants the origin. Without permission the picker still works through the map and the dropdown.
 
+## Voice input
+
+The assistant's microphone uses Android's own `SpeechRecognizer` (`VoiceBridge`), because a WebView has no
+Web Speech API. The page calls `TIBNativeVoice.start()`; the result comes back through
+`window.TIBVoiceResult(text)`. The app asks for `RECORD_AUDIO` the first time and declares the
+`RecognitionService` query needed on Android 11+.
+
 ## Notes and limits
 
 - The debug APK is signed with the standard debug key: fine for testing and

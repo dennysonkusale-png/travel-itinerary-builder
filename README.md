@@ -51,6 +51,7 @@ To run the demo with real server accounts and sync instead, use the Node server 
 | **Accounts** | Sign-in, per-user trips, administrator dashboard with the account list and an itinerary-updates feed, in-app user manual, per-user default export format, email-an-export |
 | **Collaboration** | Share a trip with friends by email as **can edit** or **can view**; viewers get a read-only app; pending invitations apply when that email signs up; changes sync (server mode polls every 25 s) |
 | **Locations** | Every location field is a picker: type and pick from a dropdown of your trip's places plus 100 built-in destinations, use **my current location**, or drop a pin on the map — coordinates are saved for the map and route estimate |
+| **Assistant** | Chat and voice: *“add sunrise at Marina Beach tomorrow 6am”*, *“add 500 rupees for lunch”*, *“pack a power bank”*, *“what is planned on day 2”*, *“open budget”*, plus 17 built-in FAQs. Rule-based and on-device — no API key, nothing sent anywhere |
 | **Look and feel** | Light/dark/system, 13 palettes plus custom colours, saved themes, fonts, background photo, text size |
 
 <p align="center">
@@ -99,6 +100,26 @@ Install: copy the file to the phone, allow “install unknown apps” for your b
 - Debug-signed, so it is for testing and sharing, **not** the Play Store. A store build needs your own keystore.
 - Printing is not available inside the app (WebView cannot print) — use **Export → PDF**; the app tells you this when you tap Print.
 - Prefer no APK? The PWA installs from Chrome: open the [live demo](#live-demo) → menu → *Add to Home screen*.
+
+## Assistant and voice
+
+The **Assistant** section (and the microphone next to the chat box) takes plain sentences:
+
+| Say or type | What happens |
+|---|---|
+| *add sunrise at Marina Beach tomorrow 6am* | Adds the activity to the right day, with time, place and coordinates if the place is known |
+| *add temple visit on day 2 at 7am* | Uses day 2's date and tags it as a religious visit |
+| *add 500 rupees for lunch* | Logs an expense |
+| *pack a power bank* | Adds a packing item |
+| *what is planned on day 2* / *how much have I spent* | Answers from the trip |
+| *open budget*, *show calendar* | Navigates |
+| *how do I export to PDF* | Answers from the 17 built-in FAQs |
+
+Replies can be read aloud (toggle in the Assistant), and every created item has an **Undo** button in the chat.
+
+Voice input uses the browser's speech recognition in Chrome, and the phone's own recogniser in the Android app (the app asks for the microphone permission the first time). Safari and Firefox have no speech API — typing works everywhere.
+
+This is a rule-based assistant, not a cloud language model: it understands the patterns above and says so plainly when it does not understand, rather than inventing an answer.
 
 ## Picking a location
 
