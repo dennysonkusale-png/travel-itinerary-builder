@@ -151,7 +151,10 @@
   APP.detectServer = async function () {
     const candidates = [];
     if (APP.prefs.serverUrl) candidates.push(APP.prefs.serverUrl.replace(/\/$/, ''));
-    if (location.protocol === 'http:' || location.protocol === 'https:') candidates.push(location.origin);
+    // remember a failed probe for the session so a static host is not asked again on every load
+    let skipSameOrigin = false;
+    try { skipSameOrigin = !APP.prefs.serverUrl && sessionStorage.getItem('tib.noServer') === '1'; } catch (e) {}
+    if (!skipSameOrigin && (location.protocol === 'http:' || location.protocol === 'https:')) candidates.push(location.origin);
     for (const base of candidates) {
       try {
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -166,6 +169,9 @@
           return { mode: 'server', base: base, info: info };
         }
       } catch (e) { /* try next */ }
+    }
+    if (!APP.prefs.serverUrl) {
+      try { sessionStorage.setItem('tib.noServer', '1'); } catch (e) {}
     }
     return { mode: 'local' };
   };
