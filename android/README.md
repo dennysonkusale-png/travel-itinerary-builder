@@ -56,6 +56,12 @@ Supported in this flow: JSON, ZIP backup (including password-protected ones), XM
 XLSX, ICS. Everything else about importing — preview, duplicate handling, merge/replace/
 skip/keep-both — is the same code as the web app.
 
+## Location
+
+The location picker's **My location** button asks the WebView for the device position; the host handles
+`onGeolocationPermissionsShowPrompt`, requests `ACCESS_FINE_LOCATION` from the user the first time, and
+grants the origin. Without permission the picker still works through the map and the dropdown.
+
 ## Notes and limits
 
 - The debug APK is signed with the standard debug key: fine for testing and

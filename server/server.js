@@ -228,6 +228,55 @@ function rateLimit(key, max, windowMs) {
 }
 
 /* ------------------------------------------------------------------ storage */
+/* ------------------------------------------------------------- sharing
+   A trip may be shared with other accounts. The owner lives in trip.ownerId;
+   members are [{ userId, name, email, role }] with role 'editor' or 'viewer'.
+   Pending invites (no account yet) carry userId: null and are claimed when that
+   email registers. */
+function memberOf(trip, userId) {
+  return (trip.members || []).find((m) => m.userId === userId) || null;
+}
+
+function roleFor(trip, userId) {
+  if (!trip) return null;
+  if (trip.ownerId === userId) return 'owner';
+  const m = memberOf(trip, userId);
+  return m ? m.role : null;
+}
+
+function canEditTrip(trip, userId) {
+  const role = roleFor(trip, userId);
+  return role === 'owner' || role === 'editor';
+}
+
+async function readTripAt(ownerId, tripId) {
+  try {
+    return JSON.parse(await fsp.readFile(tripFile(ownerId, tripId), 'utf8'));
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Every trip this account can see: its own, plus anything shared with it. */
+async function visibleTrips(user) {
+  const out = [];
+  let ownerDirs = [];
+  try { ownerDirs = await fsp.readdir(TRIPS_DIR); } catch (e) { ownerDirs = []; }
+  for (const ownerId of ownerDirs) {
+    let files = [];
+    try { files = await fsp.readdir(path.join(TRIPS_DIR, ownerId)); } catch (e) { continue; }
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue;
+      try {
+        const trip = JSON.parse(await fsp.readFile(path.join(TRIPS_DIR, ownerId, file), 'utf8'));
+        const role = roleFor(trip, user.id);
+        if (role) out.push({ trip, role });
+      } catch (e) { /* skip unreadable file */ }
+    }
+  }
+  return out;
+}
+
 function tripFile(userId, tripId) {
   const safe = String(tripId).replace(/[^a-zA-Z0-9_-]/g, '');
   if (!safe) throw Object.assign(new Error('Invalid trip id'), { status: 400 });
@@ -448,6 +497,33 @@ async function handleApi(req, res, url) {
       await writeUsers(fresh);
     });
     log('registered', email, user.role);
+
+    // claim pending invitations addressed to this email
+    try {
+      const ownerDirs = await fsp.readdir(TRIPS_DIR);
+      for (const ownerId of ownerDirs) {
+        const files = await fsp.readdir(path.join(TRIPS_DIR, ownerId)).catch(() => []);
+        for (const file of files) {
+          if (!file.endsWith('.json')) continue;
+          const filePath = path.join(TRIPS_DIR, ownerId, file);
+          let trip;
+          try { trip = JSON.parse(await fsp.readFile(filePath, 'utf8')); } catch (e) { continue; }
+          let changed = false;
+          (trip.members || []).forEach((m) => {
+            if (!m.userId && (m.email || '').toLowerCase() === email) {
+              m.userId = user.id;
+              m.name = name;
+              changed = true;
+            }
+          });
+          if (changed) {
+            trip.updatedAt = nowISO();
+            await withLock(() => writeJSONAtomic(filePath, trip));
+          }
+        }
+      }
+    } catch (e) { /* sharing is best-effort at registration */ }
+
     return sendJSON(res, 201, { user: publicUser(user), token: signToken(user) });
   }
 
@@ -513,8 +589,83 @@ async function handleApi(req, res, url) {
   /* trips */
   if (parts[0] === 'trips' && parts.length === 1 && method === 'GET') {
     const u = requireAuth();
-    return sendJSON(res, 200, { trips: await listTrips(u.id) });
+    const rows = await visibleTrips(u);
+    return sendJSON(res, 200, {
+      trips: rows.map((r) => Object.assign({}, r.trip, { _role: r.role })),
+      serverTime: nowISO()
+    });
   }
+  // GET/POST /api/trips/:id/share  ·  PATCH/DELETE /api/trips/:id/share/:userId
+  if (parts[0] === 'trips' && parts.length >= 3 && parts[2] === 'share') {
+    const u = requireAuth();
+    const id = parts[1];
+    const trip = await readTripAt(u.id, id);
+    if (!trip) {
+      const rows = await visibleTrips(u);
+      const shared = rows.find((r) => r.trip.id === id);
+      if (shared) return sendJSON(res, 403, { error: 'Only the owner can manage sharing for this trip.' });
+      return sendJSON(res, 404, { error: 'Trip not found.' });
+    }
+    if (trip.ownerId !== u.id) return sendJSON(res, 403, { error: 'Only the owner can manage sharing for this trip.' });
+    trip.members = trip.members || [];
+
+    if (method === 'GET' && parts.length === 3) {
+      return sendJSON(res, 200, {
+        owner: { id: trip.ownerId, name: trip.ownerName || '', email: u.email },
+        members: trip.members
+      });
+    }
+
+    if (method === 'POST' && parts.length === 3) {
+      const body = await readBody(req, 1e6);
+      const email = String(body.email || '').trim().toLowerCase();
+      const role = body.role === 'viewer' ? 'viewer' : 'editor';
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return sendJSON(res, 400, { error: 'Enter a valid email address.' });
+      if (email === u.email) return sendJSON(res, 400, { error: 'That is your own address.' });
+      if (trip.members.some((m) => (m.email || '').toLowerCase() === email)) {
+        return sendJSON(res, 409, { error: 'That person already has access.' });
+      }
+      const users = await readUsers();
+      const target = users.find((x) => x.email === email);
+      trip.members.push({
+        userId: target ? target.id : null,
+        name: target ? target.name : '',
+        email,
+        role,
+        addedAt: nowISO(),
+        invitedBy: u.name
+      });
+      trip.updatedAt = nowISO();
+      await withLock(() => writeJSONAtomic(tripFile(u.id, id), trip));
+      await logActivity(u, 'shared', trip);
+      return sendJSON(res, 201, {
+        members: trip.members,
+        pending: !target,
+        message: target ? 'Access granted.' : 'Invitation saved — it applies when that email signs up.'
+      });
+    }
+
+    const targetKey = decodeURIComponent(parts[3] || '');
+    const index = trip.members.findIndex((m) => (m.userId && m.userId === targetKey) ||
+      (m.email || '').toLowerCase() === targetKey.toLowerCase());
+    if (index < 0) return sendJSON(res, 404, { error: 'That person does not have access.' });
+
+    if (method === 'PATCH') {
+      const body = await readBody(req, 1e4);
+      trip.members[index].role = body.role === 'viewer' ? 'viewer' : 'editor';
+      trip.updatedAt = nowISO();
+      await withLock(() => writeJSONAtomic(tripFile(u.id, id), trip));
+      return sendJSON(res, 200, { members: trip.members });
+    }
+
+    if (method === 'DELETE') {
+      trip.members.splice(index, 1);
+      trip.updatedAt = nowISO();
+      await withLock(() => writeJSONAtomic(tripFile(u.id, id), trip));
+      return sendJSON(res, 200, { members: trip.members });
+    }
+  }
+
   if (parts[0] === 'trips' && parts.length === 2) {
     const u = requireAuth();
     const id = parts[1];
@@ -523,18 +674,48 @@ async function handleApi(req, res, url) {
       const trip = body.trip;
       if (!trip || typeof trip !== 'object' || !trip.id) return sendJSON(res, 400, { error: 'A trip object with an id is required.' });
       if (String(trip.id) !== String(id)) return sendJSON(res, 400, { error: 'Trip id mismatch.' });
-      trip.ownerId = u.id;
-      trip.updatedAt = trip.updatedAt || nowISO();
-      const existed = await fsp.access(tripFile(u.id, id)).then(() => true, () => false);
-      await withLock(() => writeJSONAtomic(tripFile(u.id, id), trip));
+
+      // find the existing copy wherever it lives, so shared trips are written back
+      // to their owner's folder and the owner never changes hands
+      const mine = await readTripAt(u.id, id);
+      let ownerId = u.id;
+      let existed = !!mine;
+      let existing = mine;
+      if (!existing) {
+        const rows = await visibleTrips(u);
+        const shared = rows.find((r) => r.trip.id === id);
+        if (shared) { existing = shared.trip; ownerId = shared.trip.ownerId; existed = true; }
+      }
+      if (existing) {
+        const role = roleFor(existing, u.id);
+        if (role !== 'owner' && role !== 'editor') {
+          return sendJSON(res, 403, { error: 'You can view this trip but not change it.' });
+        }
+        ownerId = existing.ownerId;
+        trip.members = existing.members || [];
+        trip.ownerName = existing.ownerName;
+      } else {
+        trip.members = trip.members || [];
+      }
+      trip.ownerId = ownerId;
+      trip.ownerName = trip.ownerName || u.name;
+      trip.updatedAt = nowISO();
+      await withLock(() => writeJSONAtomic(tripFile(ownerId, id), trip));
       await logActivity(u, existed ? 'updated' : 'created', trip);
-      return sendJSON(res, 200, { ok: true, id: id, updatedAt: trip.updatedAt });
+      return sendJSON(res, 200, { ok: true, id: id, updatedAt: trip.updatedAt, ownerId });
     }
     if (method === 'DELETE') {
-      let removed = null;
-      try { removed = JSON.parse(await fsp.readFile(tripFile(u.id, id), 'utf8')); } catch (e) { removed = null; }
+      const mine = await readTripAt(u.id, id);
+      if (!mine) {
+        const rows = await visibleTrips(u);
+        const shared = rows.find((r) => r.trip.id === id);
+        if (shared) {
+          return sendJSON(res, 403, { error: 'Only the owner can delete this trip.' });
+        }
+        return sendJSON(res, 404, { error: 'Trip not found.' });
+      }
       try { await fsp.unlink(tripFile(u.id, id)); } catch (e) { /* already gone */ }
-      if (removed) await logActivity(u, 'deleted', removed);
+      await logActivity(u, 'deleted', mine);
       return sendJSON(res, 200, { ok: true });
     }
   }

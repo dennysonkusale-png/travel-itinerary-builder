@@ -49,6 +49,17 @@ Upserts. `ownerId` is always set to the caller; the id in the body must match th
 
 ### `DELETE /api/trips/:id` → `{ "ok": true }`
 
+### Sharing
+
+`GET /api/trips/:id/share` · `POST /api/trips/:id/share` · `PATCH|DELETE /api/trips/:id/share/:userId` — **owner only** (403 for editors and viewers).
+
+```json
+{ "email": "friend@example.com", "role": "editor" }   // role: editor | viewer
+```
+→ `201 { "members": [ … ], "pending": false, "message": "Access granted." }`. `pending: true` means that email has no account yet; the invitation is claimed automatically at registration.
+
+Trips now come back with `_role` (`owner` / `editor` / `viewer`) on `GET /api/trips`, and a shared trip is written back to its owner's folder — `PUT` never changes `ownerId`. Only the owner can `DELETE` a trip.
+
 ### `POST /api/email`
 ```json
 { "to": "denny@example.com", "subject": "Your itinerary", "text": "…",

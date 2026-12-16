@@ -5,7 +5,15 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
+  const TRIP_ROUTES = ['itinerary', 'travellers', 'destinations', 'transport', 'accommodation',
+    'food', 'budget', 'shopping', 'packing', 'documents', 'calendar', 'gallery', 'notes'];
+
   APP.afterRender = function (route) {
+    if (APP.applyReadOnly) {
+      const trip = APP.activeTrip && APP.activeTrip();
+      const readOnly = !!trip && APP.canEdit && !APP.canEdit(trip) && TRIP_ROUTES.indexOf(route) !== -1;
+      document.body.classList.toggle('readonly', readOnly);
+    }
     if (route !== 'budget') APP.destroyCharts();
     switch (route) {
       case 'itinerary': APP.bindTimelineDnD(); break;

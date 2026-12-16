@@ -645,3 +645,42 @@ body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{
 .manual-layout .stack{min-width:0}
 .manual-sec .table-wrap{max-width:100%}
 body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display:none!important}
+
+/* ================= collaboration: read-only view ================= */
+body.readonly .fab,
+body.readonly .qa-grid,
+body.readonly [data-act^="add-"],
+body.readonly [data-act^="new-"],
+body.readonly [data-act^="edit-"],
+body.readonly [data-act^="del-"],
+body.readonly [data-act^="dup-"],
+body.readonly [data-act^="toggle-"],
+body.readonly [data-act="packing-template"],
+body.readonly [data-act="trip-menu"],
+body.readonly [data-act="share-remove"],
+body.readonly [data-act="share-role"]{display:none!important}
+body.readonly .tl-card{cursor:default}
+body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
+.ro-banner{display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:12px;
+  background:var(--accent-soft);border:1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  font-size:.85rem;margin-bottom:14px}
+
+/* packing template picker */
+.tpl-group{margin-top:14px}
+.tpl-group:first-of-type{margin-top:6px}
+.tpl-group-title{font-size:.68rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);
+  font-weight:700;margin-bottom:6px}
+.tpl-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tpl-grid .btn{padding:9px 10px;font-size:.82rem}
+@media (max-width:640px){.tpl-grid{grid-template-columns:1fr}}
+
+/* place picker */
+.place-field{position:relative}
+.place-field [data-placecoords]{display:block;margin-top:4px}
+.place-suggest{position:absolute;z-index:40;left:0;right:0;top:100%;margin-top:4px;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg);overflow:hidden;max-height:260px;overflow-y:auto}
+.place-opt{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:9px 12px;
+  background:none;border:0;border-bottom:1px solid var(--line);cursor:pointer;font:inherit;color:var(--text)}
+.place-opt:last-child{border-bottom:0}
+.place-opt:hover{background:var(--panel-2);color:var(--accent)}
+.place-empty{padding:10px 12px;font-size:.8rem;color:var(--muted)}

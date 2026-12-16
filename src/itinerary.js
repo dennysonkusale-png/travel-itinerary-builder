@@ -39,6 +39,9 @@
               '<span class="chip" style="background:rgba(255,255,255,.22);border-color:transparent;color:#fff">' + U.esc(APP.statusMeta(st).l) + '</span>' +
               (t.sample ? '<span class="chip" style="background:rgba(255,209,102,.9);border-color:transparent;color:#4a3400">Sample data</span>' : '') +
               (t.category ? '<span class="chip" style="background:rgba(255,255,255,.14);border-color:transparent;color:#fff">' + U.esc(t.category) + '</span>' : '') +
+              (APP.isSharedWithMe && APP.isSharedWithMe(t)
+                ? '<span class="chip" style="background:rgba(255,255,255,.92);border-color:transparent;color:#0e2233">' + APP.ico('users') + ' Shared with you · ' + (APP.roleOf(t) === 'viewer' ? 'can view' : 'can edit') + '</span>'
+                : '') +
             '</div>' +
             '<h2>' + U.esc(t.title || 'Untitled trip') + '</h2>' +
             '<div class="muted small">' + U.esc(U.rangeLabel(t.departDate, t.returnDate)) +
@@ -46,7 +49,10 @@
               ' · ' + (t.travellers || []).length + ' traveller(s) · ' + U.esc(APP.countdown(t)) + '</div>' +
           '</div>' +
           '<div class="row" style="gap:8px">' +
-            '<button class="btn" data-act="edit-trip" data-id="' + U.attr(t.id) + '" style="background:rgba(255,255,255,.92);color:#0e2233;border-color:transparent">' + APP.ico('edit') + ' Edit trip</button>' +
+            (APP.roleOf && APP.roleOf(t) === 'owner'
+              ? '<button class="btn" data-act="share-trip" data-id="' + U.attr(t.id) + '" style="background:rgba(255,255,255,.18);color:#fff;border-color:rgba(255,255,255,.5)">' + APP.ico('users') + ' Share</button>' +
+                '<button class="btn" data-act="edit-trip" data-id="' + U.attr(t.id) + '" style="background:rgba(255,255,255,.92);color:#0e2233;border-color:transparent">' + APP.ico('edit') + ' Edit trip</button>'
+              : '') +
             '<button class="btn" data-act="export-trip" data-id="' + U.attr(t.id) + '" style="background:rgba(255,255,255,.18);color:#fff;border-color:rgba(255,255,255,.5)">' + APP.ico('download') + ' Export</button>' +
           '</div>' +
         '</div>' +
@@ -277,9 +283,8 @@
         { k: 'duration', label: 'Estimated duration', placeholder: '2 hours' },
         { k: 'description', label: 'Description', type: 'textarea', span: 2, rows: 2 },
         { type: 'section', label: 'Where' },
-        { k: 'location', label: 'Location name', placeholder: 'Acropolis Hill' },
+        { k: 'location', label: 'Location', type: 'place', lat: a.lat, lng: a.lng, placeholder: 'Search a place, or use the map' },
         { k: 'address', label: 'Full address', placeholder: 'Athens 105 58, Greece' },
-        { k: 'lat', label: 'Latitude (optional)', placeholder: '37.9715' },
         { k: 'lng', label: 'Longitude (optional)', placeholder: '23.7267' },
         { k: 'mapLink', label: 'Map link (optional)', type: 'url', span: 2, placeholder: 'https://maps.google.com/?q=…' },
         { type: 'section', label: 'When' },
@@ -333,8 +338,11 @@
         const target = existing || a;
         Object.keys(v).forEach(function (k) {
           if (k === 'moveToDay' || k === 'reminderDate' || k === 'reminderTime') return;
+          if (k === 'locationLat' || k === 'locationLng') return;
           target[k] = v[k];
         });
+        target.lat = v.locationLat == null ? (target.lat || null) : v.locationLat;
+        target.lng = v.locationLng == null ? (target.lng || null) : v.locationLng;
         target.reminder = v.reminder ? { on: true, date: v.reminderDate || target.startDate, time: v.reminderTime || target.startTime || '' } : null;
         if (!Array.isArray(target.assigned)) target.assigned = [];
         target.estCost = v.estCost === '' ? '' : U.num(v.estCost);
@@ -396,7 +404,7 @@
       fields: [
         { k: 'date', label: 'Date', type: 'date', required: true },
         { k: 'title', label: 'Day title', placeholder: 'Arrival in Athens' },
-        { k: 'location', label: 'Location', placeholder: 'Athens, Greece' },
+        { k: 'location', label: 'Location', type: 'place', lat: day.lat, lng: day.lng, placeholder: 'Athens, Greece' },
         { k: 'photo', label: 'Day photograph', type: 'image', span: 2 },
         { k: 'notes', label: 'Notes for the day', type: 'textarea', span: 2, rows: 3 }
       ],
@@ -408,7 +416,12 @@
         return e;
       },
       onSubmit: function (v) {
-        Object.keys(v).forEach(function (k) { day[k] = v[k]; });
+        Object.keys(v).forEach(function (k) {
+          if (k === 'locationLat' || k === 'locationLng') return;
+          day[k] = v[k];
+        });
+        day.lat = v.locationLat == null ? (day.lat || null) : v.locationLat;
+        day.lng = v.locationLng == null ? (day.lng || null) : v.locationLng;
         t.days.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
         (day.activities || []).forEach(function (a) {
           if (!a.startDate || a.startDate === day.date) a.startDate = v.date;
@@ -593,6 +606,7 @@
   /* ------------------------------------------------------------- drag & drop */
   let dragSrc = null;
   APP.bindTimelineDnD = function () {
+    if (APP.canEdit && !APP.canEdit(APP.activeTrip())) return;   // viewers cannot reorder
     const tl = U.byId('timeline');
     if (!tl) return;
     tl.querySelectorAll('.tl-card').forEach(function (card) {

@@ -459,6 +459,7 @@
     back.addEventListener('mousedown', function (e) { if (e.target === back) close(); });
     back.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', close); });
     document.addEventListener('keydown', onKey);
+    if (APP.bindPlaceFields) APP.bindPlaceFields(modal);
     if (opts.onMount) opts.onMount(modal, close);
     setTimeout(function () {
       const first = modal.querySelector('.modal-body input:not([type=hidden]),.modal-body select,.modal-body textarea');
@@ -521,6 +522,10 @@
             const f = fields.find(function (x) { return x.k === k; });
             if (!f) return;
             out[k] = readField(wrap, f);
+            if (wrap._place) {
+              out[k + 'Lat'] = wrap._place.lat;
+              out[k + 'Lng'] = wrap._place.lng;
+            }
             if (f.required) {
               const v = out[k];
               const empty = v === '' || v == null || (Array.isArray(v) && !v.length);
@@ -628,6 +633,9 @@
           '<span class="tiny muted" data-filename>' + (v && v.name ? U.esc(v.name) : 'No file attached') + '</span>' +
           (v && v.name ? '<button class="btn btn-sm" type="button" data-clearfile>Remove</button>' : '') + '</span></div>';
         break;
+      case 'place':
+        input = APP.placeFieldHTML(id, v, f.lat, f.lng, f.placeholder);
+        break;
       case 'color':
         input = '<input type="color" id="' + id + '" value="' + U.attr(v || '#0f6fb8') + '">';
         break;
@@ -676,6 +684,16 @@
     }
     if (t === 'file') {
       return wrap._fileValue || null;
+    }
+    if (t === 'place') {
+      const nameEl = wrap.querySelector('[data-placename]');
+      const latEl = wrap.querySelector('[data-placelat]');
+      const lngEl = wrap.querySelector('[data-placelng]');
+      wrap._place = {
+        lat: latEl && latEl.value !== '' ? Number(latEl.value) : null,
+        lng: lngEl && lngEl.value !== '' ? Number(lngEl.value) : null
+      };
+      return nameEl ? nameEl.value.trim() : '';
     }
     const el = wrap.querySelector('input,select,textarea');
     if (!el) return '';

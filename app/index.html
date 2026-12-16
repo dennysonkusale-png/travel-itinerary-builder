@@ -662,6 +662,45 @@ body.reduce-motion *,body.reduce-motion *::before,body.reduce-motion *::after{
 .manual-sec .table-wrap{max-width:100%}
 body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display:none!important}
 
+/* ================= collaboration: read-only view ================= */
+body.readonly .fab,
+body.readonly .qa-grid,
+body.readonly [data-act^="add-"],
+body.readonly [data-act^="new-"],
+body.readonly [data-act^="edit-"],
+body.readonly [data-act^="del-"],
+body.readonly [data-act^="dup-"],
+body.readonly [data-act^="toggle-"],
+body.readonly [data-act="packing-template"],
+body.readonly [data-act="trip-menu"],
+body.readonly [data-act="share-remove"],
+body.readonly [data-act="share-role"]{display:none!important}
+body.readonly .tl-card{cursor:default}
+body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
+.ro-banner{display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:12px;
+  background:var(--accent-soft);border:1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  font-size:.85rem;margin-bottom:14px}
+
+/* packing template picker */
+.tpl-group{margin-top:14px}
+.tpl-group:first-of-type{margin-top:6px}
+.tpl-group-title{font-size:.68rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);
+  font-weight:700;margin-bottom:6px}
+.tpl-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tpl-grid .btn{padding:9px 10px;font-size:.82rem}
+@media (max-width:640px){.tpl-grid{grid-template-columns:1fr}}
+
+/* place picker */
+.place-field{position:relative}
+.place-field [data-placecoords]{display:block;margin-top:4px}
+.place-suggest{position:absolute;z-index:40;left:0;right:0;top:100%;margin-top:4px;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-lg);overflow:hidden;max-height:260px;overflow-y:auto}
+.place-opt{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:9px 12px;
+  background:none;border:0;border-bottom:1px solid var(--line);cursor:pointer;font:inherit;color:var(--text)}
+.place-opt:last-child{border-bottom:0}
+.place-opt:hover{background:var(--panel-2);color:var(--accent)}
+.place-empty{padding:10px 12px;font-size:.8rem;color:var(--muted)}
+
 </style>
 </head>
 <body>
@@ -1189,6 +1228,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     back.addEventListener('mousedown', function (e) { if (e.target === back) close(); });
     back.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', close); });
     document.addEventListener('keydown', onKey);
+    if (APP.bindPlaceFields) APP.bindPlaceFields(modal);
     if (opts.onMount) opts.onMount(modal, close);
     setTimeout(function () {
       const first = modal.querySelector('.modal-body input:not([type=hidden]),.modal-body select,.modal-body textarea');
@@ -1251,6 +1291,10 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
             const f = fields.find(function (x) { return x.k === k; });
             if (!f) return;
             out[k] = readField(wrap, f);
+            if (wrap._place) {
+              out[k + 'Lat'] = wrap._place.lat;
+              out[k + 'Lng'] = wrap._place.lng;
+            }
             if (f.required) {
               const v = out[k];
               const empty = v === '' || v == null || (Array.isArray(v) && !v.length);
@@ -1358,6 +1402,9 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
           '<span class="tiny muted" data-filename>' + (v && v.name ? U.esc(v.name) : 'No file attached') + '</span>' +
           (v && v.name ? '<button class="btn btn-sm" type="button" data-clearfile>Remove</button>' : '') + '</span></div>';
         break;
+      case 'place':
+        input = APP.placeFieldHTML(id, v, f.lat, f.lng, f.placeholder);
+        break;
       case 'color':
         input = '<input type="color" id="' + id + '" value="' + U.attr(v || '#0f6fb8') + '">';
         break;
@@ -1406,6 +1453,16 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     }
     if (t === 'file') {
       return wrap._fileValue || null;
+    }
+    if (t === 'place') {
+      const nameEl = wrap.querySelector('[data-placename]');
+      const latEl = wrap.querySelector('[data-placelat]');
+      const lngEl = wrap.querySelector('[data-placelng]');
+      wrap._place = {
+        lat: latEl && latEl.value !== '' ? Number(latEl.value) : null,
+        lng: lngEl && lngEl.value !== '' ? Number(lngEl.value) : null
+      };
+      return nameEl ? nameEl.value.trim() : '';
     }
     const el = wrap.querySelector('input,select,textarea');
     if (!el) return '';
@@ -2340,6 +2397,305 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
 })();
 
 
+/* ---------- places.js ---------- */
+/* =====================================================================
+   Places — location suggestions, current location, map picker
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U;
+
+  /* A short curated list so the dropdown is useful on a fresh trip.
+     Coordinates let the map and the route estimate work straight away. */
+  const PLACES = [
+    // India
+    ['Goa, India', 15.2993, 74.1240], ['Mumbai, India', 19.0760, 72.8777], ['Delhi, India', 28.6139, 77.2090],
+    ['Jaipur, India', 26.9124, 75.7873], ['Udaipur, India', 24.5854, 73.7125], ['Jodhpur, India', 26.2389, 73.0243],
+    ['Agra, India', 27.1767, 78.0081], ['Varanasi, India', 25.3176, 82.9739], ['Rishikesh, India', 30.0869, 78.2676],
+    ['Haridwar, India', 29.9457, 78.1642], ['Amritsar, India', 31.6340, 74.8723], ['Shimla, India', 31.1048, 77.1734],
+    ['Manali, India', 32.2396, 77.1887], ['Dharamshala, India', 32.2190, 76.3234], ['Leh, India', 34.1526, 77.5771],
+    ['Srinagar, India', 34.0837, 74.7973], ['Kolkata, India', 22.5726, 88.3639], ['Darjeeling, India', 27.0360, 88.2627],
+    ['Gangtok, India', 27.3389, 88.6065], ['Puri, India', 19.8135, 85.8312], ['Bhubaneswar, India', 20.2961, 85.8245],
+    ['Chennai, India', 13.0827, 80.2707], ['Madurai, India', 9.9252, 78.1198], ['Rameswaram, India', 9.2876, 79.3129],
+    ['Tirupati, India', 13.6288, 79.4192], ['Pondicherry, India', 11.9416, 79.8083], ['Ooty, India', 11.4064, 76.6932],
+    ['Munnar, India', 10.0889, 77.0595], ['Kochi, India', 9.9312, 76.2673], ['Alleppey, India', 9.4981, 76.3388],
+    ['Bengaluru, India', 12.9716, 77.5946], ['Mysuru, India', 12.2958, 76.6394], ['Hampi, India', 15.3350, 76.4600],
+    ['Hyderabad, India', 17.3850, 78.4867], ['Ahmedabad, India', 23.0225, 72.5714], ['Rann of Kutch, India', 23.7337, 69.8597],
+    ['Pune, India', 18.5204, 73.8567], ['Lonavala, India', 18.7546, 73.4062], ['Mahabaleshwar, India', 17.9307, 73.6477],
+    ['Shirdi, India', 19.7645, 74.4762], ['Ajanta & Ellora, India', 20.0269, 75.1799], ['Khajuraho, India', 24.8318, 79.9199],
+    ['Bodh Gaya, India', 24.7914, 84.9994], ['Dwarka, India', 22.2394, 68.9678], ['Somnath, India', 20.8880, 70.4010],
+    ['Tiruvannamalai, India', 12.2253, 79.0747], ['Coorg, India', 12.3375, 75.8069], ['Andaman Islands, India', 11.7401, 92.6586],
+    ['Lakshadweep, India', 10.5667, 72.6417], ['Gokarna, India', 14.5479, 74.3188], ['Nainital, India', 29.3803, 79.4636],
+    ['Mussoorie, India', 30.4599, 78.0644], ['Kaziranga, India', 26.5775, 93.1711], ['Tawang, India', 27.5861, 91.8594],
+    ['Spiti Valley, India', 32.2464, 78.0175], ['Kedarnath, India', 30.7346, 79.0669], ['Badrinath, India', 30.7433, 79.4938],
+    ['Vaishno Devi, India', 33.0306, 74.9490], ['Tirumala, India', 13.6833, 79.3474], ['Sabarimala, India', 9.4357, 77.0810],
+    // Nearby / Asia
+    ['Kathmandu, Nepal', 27.7172, 85.3240], ['Pokhara, Nepal', 28.2096, 83.9856], ['Colombo, Sri Lanka', 6.9271, 79.8612],
+    ['Kandy, Sri Lanka', 7.2906, 80.6337], ['Male, Maldives', 4.1755, 73.5093], ['Bangkok, Thailand', 13.7563, 100.5018],
+    ['Phuket, Thailand', 7.8804, 98.3923], ['Singapore', 1.3521, 103.8198], ['Kuala Lumpur, Malaysia', 3.1390, 101.6869],
+    ['Bali, Indonesia', -8.4095, 115.1889], ['Dubai, UAE', 25.2048, 55.2708], ['Abu Dhabi, UAE', 24.4539, 54.3773],
+    ['Doha, Qatar', 25.2854, 51.5310], ['Muscat, Oman', 23.5880, 58.3829], ['Istanbul, Turkey', 41.0082, 28.9784],
+    ['Tokyo, Japan', 35.6762, 139.6503], ['Kyoto, Japan', 35.0116, 135.7681], ['Seoul, South Korea', 37.5665, 126.9780],
+    ['Hong Kong', 22.3193, 114.1694], ['Shanghai, China', 31.2304, 121.4737],
+    // Europe / rest of world
+    ['London, UK', 51.5074, -0.1278], ['Paris, France', 48.8566, 2.3522], ['Rome, Italy', 41.9028, 12.4964],
+    ['Venice, Italy', 45.4408, 12.3155], ['Barcelona, Spain', 41.3874, 2.1686], ['Athens, Greece', 37.9838, 23.7275],
+    ['Santorini, Greece', 36.3932, 25.4615], ['Amsterdam, Netherlands', 52.3676, 4.9041], ['Berlin, Germany', 52.5200, 13.4050],
+    ['Zurich, Switzerland', 47.3769, 8.5417], ['Interlaken, Switzerland', 46.6863, 7.8632], ['Vienna, Austria', 48.2082, 16.3738],
+    ['Prague, Czechia', 50.0755, 14.4378], ['Budapest, Hungary', 47.4979, 19.0402], ['Lisbon, Portugal', 38.7223, -9.1393],
+    ['Reykjavik, Iceland', 64.1466, -21.9426], ['New York, USA', 40.7128, -74.0060], ['San Francisco, USA', 37.7749, -122.4194],
+    ['Toronto, Canada', 43.6532, -79.3832], ['Sydney, Australia', -33.8688, 151.2093], ['Melbourne, Australia', -37.8136, 144.9631],
+    ['Auckland, New Zealand', -36.8485, 174.7633], ['Cape Town, South Africa', -33.9249, 18.4241], ['Cairo, Egypt', 30.0444, 31.2357],
+    ['Mauritius', -20.3484, 57.5522], ['Seychelles', -4.6796, 55.4920], ['Tbilisi, Georgia', 41.7151, 44.8271],
+    ['Almaty, Kazakhstan', 43.2220, 76.8512], ['Tashkent, Uzbekistan', 41.2995, 69.2401], ['Baku, Azerbaijan', 40.4093, 49.8671]
+  ].map(function (p) { return { name: p[0], lat: p[1], lng: p[2] }; });
+
+  APP.PLACES = PLACES;
+
+  /** Everything worth suggesting for this trip: its own places first. */
+  APP.placeList = function (trip) {
+    const seen = {};
+    const out = [];
+    const add = function (name, lat, lng) {
+      if (!name) return;
+      const key = String(name).toLowerCase().trim();
+      if (!key || seen[key]) return;
+      seen[key] = 1;
+      out.push({ name: String(name), lat: lat == null ? null : Number(lat), lng: lng == null ? null : Number(lng) });
+    };
+    if (trip) {
+      add(trip.city ? trip.city + (trip.country ? ', ' + trip.country : '') : '', null, null);
+      (trip.destinations || []).forEach(function (d) { add(d.name, d.lat, d.lng); });
+      (trip.stays || []).forEach(function (s) { add(s.name, s.lat, s.lng); });
+      (trip.meals || []).forEach(function (m) { add(m.location || m.place, m.lat, m.lng); });
+      (trip.days || []).forEach(function (d) {
+        if (d.location) add(d.location, d.lat, d.lng);
+        (d.activities || []).forEach(function (a) { add(a.location, a.lat, a.lng); });
+      });
+    }
+    PLACES.forEach(function (p) { add(p.name, p.lat, p.lng); });
+    return out;
+  };
+
+  APP.currentPosition = function () {
+    return new Promise(function (resolve, reject) {
+      if (!navigator.geolocation) return reject(new Error('This device cannot report its location.'));
+      navigator.geolocation.getCurrentPosition(
+        function (pos) { resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }); },
+        function (err) {
+          const map = {
+            1: 'Location permission was denied. Allow it in the browser or app settings, or pick the place on the map.',
+            2: 'Your location is not available right now. Pick the place on the map instead.',
+            3: 'Getting your location took too long. Try again, or pick the place on the map.'
+          };
+          reject(new Error(map[err && err.code] || 'Could not get your location.'));
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+      );
+    });
+  };
+
+  /** Small searchable dropdown attached to a place field. */
+  function suggestionPanel(wrap, list, onPick) {
+    const panel = wrap.querySelector('.place-suggest');
+    if (!panel) return;
+    const render = function (q) {
+      const needle = (q || '').toLowerCase().trim();
+      const hits = list.filter(function (p) { return !needle || p.name.toLowerCase().indexOf(needle) !== -1; }).slice(0, 8);
+      if (!hits.length) {
+        panel.innerHTML = '<div class="place-empty">No match — you can type any place name, or use the map.</div>';
+      } else {
+        panel.innerHTML = hits.map(function (p, i) {
+          return '<button type="button" class="place-opt" data-i="' + i + '">' +
+            '<span>' + U.esc(p.name) + '</span>' +
+            '<span class="tiny muted">' + (p.lat != null ? '📍 ' + p.lat.toFixed(3) + ', ' + p.lng.toFixed(3) : 'no coordinates') + '</span>' +
+            '</button>';
+        }).join('');
+      }
+      panel.hidden = false;
+      panel.querySelectorAll('.place-opt').forEach(function (b) {
+        b.addEventListener('mousedown', function (e) {
+          e.preventDefault();
+          const p = hits[Number(b.dataset.i)];
+          onPick(p);
+          panel.hidden = true;
+        });
+      });
+    };
+    return render;
+  }
+
+  APP.bindPlaceFields = function (root) {
+    const trip = APP.activeTrip();
+    const list = APP.placeList(trip);
+    root.querySelectorAll('[data-place]').forEach(function (wrap) {
+      const input = wrap.querySelector('[data-placename]');
+      const latEl = wrap.querySelector('[data-placelat]');
+      const lngEl = wrap.querySelector('[data-placelng]');
+      const label = wrap.querySelector('[data-placecoords]');
+      const setCoords = function (lat, lng) {
+        latEl.value = lat == null ? '' : String(lat);
+        lngEl.value = lng == null ? '' : String(lng);
+        if (label) {
+          label.textContent = (lat == null || lng == null)
+            ? 'No coordinates yet — use the map or your location.'
+            : '📍 ' + Number(lat).toFixed(5) + ', ' + Number(lng).toFixed(5);
+        }
+      };
+      setCoords(latEl.value === '' ? null : Number(latEl.value), lngEl.value === '' ? null : Number(lngEl.value));
+
+      const render = suggestionPanel(wrap, list, function (p) {
+        input.value = p.name;
+        if (p.lat != null && p.lng != null) setCoords(p.lat, p.lng);
+      });
+      input.addEventListener('focus', function () { render(input.value); });
+      input.addEventListener('input', function () { render(input.value); });
+      input.addEventListener('blur', function () { setTimeout(function () { wrap.querySelector('.place-suggest').hidden = true; }, 150); });
+
+      wrap.querySelector('[data-loc]').addEventListener('click', async function () {
+        const btn = this;
+        btn.disabled = true;
+        try {
+          const pos = await APP.currentPosition();
+          setCoords(pos.lat, pos.lng);
+          if (!input.value.trim()) input.value = 'My location (' + pos.lat.toFixed(3) + ', ' + pos.lng.toFixed(3) + ')';
+          APP.toast('Location set to where you are now.', 'ok');
+        } catch (e) {
+          APP.toast(e.message, 'err', 6000);
+        }
+        btn.disabled = false;
+      });
+
+      wrap.querySelector('[data-map]').addEventListener('click', function () {
+        APP.openMapPicker({
+          name: input.value.trim(),
+          lat: latEl.value === '' ? null : Number(latEl.value),
+          lng: lngEl.value === '' ? null : Number(lngEl.value)
+        }, function (res) {
+          if (!res) return;
+          if (res.name) input.value = res.name;
+          setCoords(res.lat, res.lng);
+        });
+      });
+    });
+  };
+
+  /** Map picker: tap the map, search a place, or use the current location. */
+  APP.openMapPicker = function (initial, onDone) {
+    initial = initial || {};
+    if (!window.L) {
+      APP.openForm({
+        title: 'Set coordinates',
+        submitLabel: 'Use these',
+        fields: [
+          { k: 'name', label: 'Place name', type: 'text', span: 2 },
+          { k: 'lat', label: 'Latitude', type: 'number', step: 'any' },
+          { k: 'lng', label: 'Longitude', type: 'number', step: 'any' }
+        ],
+        values: { name: initial.name || '', lat: initial.lat || '', lng: initial.lng || '' },
+        onSubmit: function (v) {
+          if (v.lat === '' || v.lng === '') return false;
+          onDone({ name: v.name, lat: Number(v.lat), lng: Number(v.lng) });
+        }
+      });
+      APP.toast('Map library unavailable (offline?) — enter coordinates manually.', '', 5000);
+      return;
+    }
+    const start = (initial.lat != null && initial.lng != null) ? [initial.lat, initial.lng] : [20.5937, 78.9629];
+    let chosen = { lat: start[0], lng: start[1], name: initial.name || '' };
+
+    APP.openModal({
+      title: 'Pick a location on the map',
+      size: 'wide',
+      body:
+        '<div class="row" style="gap:8px;margin-bottom:10px">' +
+          '<input type="text" id="pick-search" placeholder="Search a place, e.g. Meenakshi Temple" style="flex:1 1 220px">' +
+          '<button class="btn" type="button" data-pick-search>' + APP.ico('search') + ' Search</button>' +
+          '<button class="btn" type="button" data-pick-loc>' + APP.ico('pin') + ' My location</button>' +
+        '</div>' +
+        '<div id="pick-map" style="height:380px;border-radius:12px;overflow:hidden"></div>' +
+        '<p class="small muted" style="margin-top:8px" data-pick-note>Tap the map to drop a pin, or search above.</p>',
+      footer: '<button class="btn" data-close type="button">Cancel</button>' +
+              '<button class="btn btn-primary" type="button" data-pick-use>Use this location</button>',
+      onMount: function (modal, close) {
+        const note = modal.querySelector('[data-pick-note]');
+        const map = L.map(modal.querySelector('#pick-map'), { zoomControl: true }).setView(start, initial.lat != null ? 14 : 4);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19, attribution: '© OpenStreetMap'
+        }).addTo(map);
+        const marker = L.marker(start, { draggable: true }).addTo(map);
+
+        const describe = function () {
+          note.textContent = chosen.name
+            ? chosen.name + ' · ' + chosen.lat.toFixed(5) + ', ' + chosen.lng.toFixed(5)
+            : 'Dropped pin · ' + chosen.lat.toFixed(5) + ', ' + chosen.lng.toFixed(5);
+        };
+        describe();
+
+        const setPoint = function (lat, lng, name) {
+          chosen = { lat: lat, lng: lng, name: name || '' };
+          marker.setLatLng([lat, lng]);
+          map.setView([lat, lng], Math.max(map.getZoom(), 13));
+          describe();
+        };
+        map.on('click', function (e) { setPoint(e.latlng.lat, e.latlng.lng, ''); });
+        marker.on('dragend', function () { const p = marker.getLatLng(); setPoint(p.lat, p.lng, chosen.name); });
+
+        const search = async function () {
+          const q = (modal.querySelector('#pick-search').value || '').trim();
+          if (!q) return;
+          note.textContent = 'Searching…';
+          try {
+            const res = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(q));
+            const data = await res.json();
+            const hit = (data.results || [])[0];
+            if (!hit) { note.textContent = 'No match for “' + q + '”. Drop the pin yourself.'; return; }
+            setPoint(hit.latitude, hit.longitude, [hit.name, hit.admin1, hit.country].filter(Boolean).join(', '));
+          } catch (e) {
+            note.textContent = 'Search needs an internet connection — drop the pin manually.';
+          }
+        };
+        modal.querySelector('[data-pick-search]').addEventListener('click', search);
+        modal.querySelector('#pick-search').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); search(); } });
+        modal.querySelector('[data-pick-loc]').addEventListener('click', async function () {
+          const btn = this; btn.disabled = true;
+          try {
+            const pos = await APP.currentPosition();
+            setPoint(pos.lat, pos.lng, '');
+            note.textContent = 'Your location · ' + pos.lat.toFixed(5) + ', ' + pos.lng.toFixed(5);
+          } catch (e) { note.textContent = e.message; }
+          btn.disabled = false;
+        });
+        modal.querySelector('[data-pick-use]').addEventListener('click', function () {
+          close();
+          onDone(chosen);
+        });
+        setTimeout(function () { map.invalidateSize(); }, 120);
+      }
+    });
+  };
+
+  /* ---------------------------------------------------- form field type: place */
+  APP.placeFieldHTML = function (id, value, lat, lng, placeholder) {
+    const has = lat !== '' && lat != null && lng !== '' && lng != null;
+    return '<div class="place-field" data-place>' +
+      '<div class="row" style="gap:6px">' +
+        '<input type="text" id="' + id + '" value="' + U.attr(value || '') + '" placeholder="' +
+          U.attr(placeholder || 'Search a place, or use the map') + '" autocomplete="off" data-placename style="flex:1 1 160px">' +
+        '<button class="btn btn-sm" type="button" data-loc title="Use my current location">' + APP.ico('pin') + '</button>' +
+        '<button class="btn btn-sm" type="button" data-map title="Pick on a map">' + APP.ico('globe') + '</button>' +
+      '</div>' +
+      '<input type="hidden" data-placelat value="' + U.attr(lat == null ? '' : lat) + '">' +
+      '<input type="hidden" data-placelng value="' + U.attr(lng == null ? '' : lng) + '">' +
+      '<span class="tiny muted" data-placecoords>' + (has
+        ? '📍 ' + Number(lat).toFixed(5) + ', ' + Number(lng).toFixed(5)
+        : 'No coordinates yet — use the map or your location.') + '</span>' +
+      '<div class="place-suggest" hidden></div>' +
+    '</div>';
+  };
+})();
+
+
 /* ---------- core3.js ---------- */
 /* =====================================================================
    Core v3 — accounts, sessions, per-user data, server sync
@@ -2350,7 +2706,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.3.0';
+  APP.version = '3.4.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -2638,7 +2994,10 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     APP.setRoute(known.indexOf(r) !== -1 ? r : 'dashboard');
     APP.applyTripTheme(APP.activeTrip());
     await APP.offerLegacyTrips();
+    if (APP.claimLocalInvites) await APP.claimLocalInvites();
+    await APP.loadUserTrips();
     APP.syncPull && APP.syncPull();
+    if (APP.startCollabPolling) APP.startCollabPolling();
     if (APP.pendingExternalFile) {
       const pending = APP.pendingExternalFile;
       APP.pendingExternalFile = null;
@@ -2700,7 +3059,9 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     const uid = AUTH.user ? AUTH.user.id : null;
     APP.allStoredTrips = all || [];
     APP.trips = (all || []).filter(function (t) {
-      return t.ownerId === uid;
+      if (t.ownerId === uid) return true;
+      // trips shared with this account (owner keeps them in their own list)
+      return (t.members || []).some(function (m) { return m.userId === uid; });
     }).map(function (t) { return APP.migrateTrip(t); }).sort(function (a, b) {
       return (a.departDate || '') < (b.departDate || '') ? 1 : -1;
     });
@@ -2793,10 +3154,15 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
 
   const origSaveTrip = APP.saveTrip;
   APP.saveTrip = function (trip, silent) {
-    if (trip && AUTH.user) trip.ownerId = AUTH.user.id;
+    // a shared trip keeps its owner; only a brand-new trip is owned by the writer
+    if (trip && AUTH.user && !trip.ownerId) trip.ownerId = AUTH.user.id;
     const known = !!(trip && (APP.trips || []).some(function (t) { return t.id === trip.id; }));
     return origSaveTrip(trip, silent).then(function (ok) {
       if (ok && APP.syncPush) APP.syncPush(trip);
+      if (ok && trip && !APP.prefs.activeTripId) {
+        APP.prefs.activeTripId = trip.id;   // first trip becomes the active one
+        APP.savePrefs();
+      }
       if (ok && trip) APP.logEvent(known ? 'updated' : 'created', trip);
       return ok;
     });
@@ -3042,6 +3408,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     opts = opts || {};
     const st = APP.tripStatus(t);
     const meta = APP.statusMeta(st);
+    const sharedWithMe = APP.isSharedWithMe && APP.isSharedWithMe(t);
     const dur = APP.duration(t);
     const n = (t.travellers || []).length;
     const cover = t.cover
@@ -3049,7 +3416,9 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       : '<div class="ph">' + APP.ico('globe') + '</div>';
     return '<article class="trip-card" data-act="open-trip" data-id="' + U.attr(t.id) + '" tabindex="0" role="button" aria-label="Open ' + U.attr(t.title || 'trip') + '">' +
       '<div class="trip-cover">' + cover +
-        '<span class="status"><span class="chip ' + (STATUS_CLASS[st] || '') + '">' + U.esc(meta.l) + '</span></span>' +
+        '<span class="status"><span class="chip ' + (STATUS_CLASS[st] || '') + '">' + U.esc(meta.l) + '</span>' +
+          (sharedWithMe ? '<span class="chip" style="margin-left:6px">' + APP.ico('users') + ' ' + (APP.roleOf(t) === 'viewer' ? 'View only' : 'Can edit') + '</span>' : '') +
+        '</span>' +
         '<span class="count">' + APP.ico('users') + ' ' + n + '</span>' +
       '</div>' +
       '<div class="trip-body">' +
@@ -3529,6 +3898,9 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
               '<span class="chip" style="background:rgba(255,255,255,.22);border-color:transparent;color:#fff">' + U.esc(APP.statusMeta(st).l) + '</span>' +
               (t.sample ? '<span class="chip" style="background:rgba(255,209,102,.9);border-color:transparent;color:#4a3400">Sample data</span>' : '') +
               (t.category ? '<span class="chip" style="background:rgba(255,255,255,.14);border-color:transparent;color:#fff">' + U.esc(t.category) + '</span>' : '') +
+              (APP.isSharedWithMe && APP.isSharedWithMe(t)
+                ? '<span class="chip" style="background:rgba(255,255,255,.92);border-color:transparent;color:#0e2233">' + APP.ico('users') + ' Shared with you · ' + (APP.roleOf(t) === 'viewer' ? 'can view' : 'can edit') + '</span>'
+                : '') +
             '</div>' +
             '<h2>' + U.esc(t.title || 'Untitled trip') + '</h2>' +
             '<div class="muted small">' + U.esc(U.rangeLabel(t.departDate, t.returnDate)) +
@@ -3536,7 +3908,10 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
               ' · ' + (t.travellers || []).length + ' traveller(s) · ' + U.esc(APP.countdown(t)) + '</div>' +
           '</div>' +
           '<div class="row" style="gap:8px">' +
-            '<button class="btn" data-act="edit-trip" data-id="' + U.attr(t.id) + '" style="background:rgba(255,255,255,.92);color:#0e2233;border-color:transparent">' + APP.ico('edit') + ' Edit trip</button>' +
+            (APP.roleOf && APP.roleOf(t) === 'owner'
+              ? '<button class="btn" data-act="share-trip" data-id="' + U.attr(t.id) + '" style="background:rgba(255,255,255,.18);color:#fff;border-color:rgba(255,255,255,.5)">' + APP.ico('users') + ' Share</button>' +
+                '<button class="btn" data-act="edit-trip" data-id="' + U.attr(t.id) + '" style="background:rgba(255,255,255,.92);color:#0e2233;border-color:transparent">' + APP.ico('edit') + ' Edit trip</button>'
+              : '') +
             '<button class="btn" data-act="export-trip" data-id="' + U.attr(t.id) + '" style="background:rgba(255,255,255,.18);color:#fff;border-color:rgba(255,255,255,.5)">' + APP.ico('download') + ' Export</button>' +
           '</div>' +
         '</div>' +
@@ -3767,9 +4142,8 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
         { k: 'duration', label: 'Estimated duration', placeholder: '2 hours' },
         { k: 'description', label: 'Description', type: 'textarea', span: 2, rows: 2 },
         { type: 'section', label: 'Where' },
-        { k: 'location', label: 'Location name', placeholder: 'Acropolis Hill' },
+        { k: 'location', label: 'Location', type: 'place', lat: a.lat, lng: a.lng, placeholder: 'Search a place, or use the map' },
         { k: 'address', label: 'Full address', placeholder: 'Athens 105 58, Greece' },
-        { k: 'lat', label: 'Latitude (optional)', placeholder: '37.9715' },
         { k: 'lng', label: 'Longitude (optional)', placeholder: '23.7267' },
         { k: 'mapLink', label: 'Map link (optional)', type: 'url', span: 2, placeholder: 'https://maps.google.com/?q=…' },
         { type: 'section', label: 'When' },
@@ -3823,8 +4197,11 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
         const target = existing || a;
         Object.keys(v).forEach(function (k) {
           if (k === 'moveToDay' || k === 'reminderDate' || k === 'reminderTime') return;
+          if (k === 'locationLat' || k === 'locationLng') return;
           target[k] = v[k];
         });
+        target.lat = v.locationLat == null ? (target.lat || null) : v.locationLat;
+        target.lng = v.locationLng == null ? (target.lng || null) : v.locationLng;
         target.reminder = v.reminder ? { on: true, date: v.reminderDate || target.startDate, time: v.reminderTime || target.startTime || '' } : null;
         if (!Array.isArray(target.assigned)) target.assigned = [];
         target.estCost = v.estCost === '' ? '' : U.num(v.estCost);
@@ -3886,7 +4263,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       fields: [
         { k: 'date', label: 'Date', type: 'date', required: true },
         { k: 'title', label: 'Day title', placeholder: 'Arrival in Athens' },
-        { k: 'location', label: 'Location', placeholder: 'Athens, Greece' },
+        { k: 'location', label: 'Location', type: 'place', lat: day.lat, lng: day.lng, placeholder: 'Athens, Greece' },
         { k: 'photo', label: 'Day photograph', type: 'image', span: 2 },
         { k: 'notes', label: 'Notes for the day', type: 'textarea', span: 2, rows: 3 }
       ],
@@ -3898,7 +4275,12 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
         return e;
       },
       onSubmit: function (v) {
-        Object.keys(v).forEach(function (k) { day[k] = v[k]; });
+        Object.keys(v).forEach(function (k) {
+          if (k === 'locationLat' || k === 'locationLng') return;
+          day[k] = v[k];
+        });
+        day.lat = v.locationLat == null ? (day.lat || null) : v.locationLat;
+        day.lng = v.locationLng == null ? (day.lng || null) : v.locationLng;
         t.days.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
         (day.activities || []).forEach(function (a) {
           if (!a.startDate || a.startDate === day.date) a.startDate = v.date;
@@ -4083,6 +4465,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   /* ------------------------------------------------------------- drag & drop */
   let dragSrc = null;
   APP.bindTimelineDnD = function () {
+    if (APP.canEdit && !APP.canEdit(APP.activeTrip())) return;   // viewers cannot reorder
     const tl = U.byId('timeline');
     if (!tl) return;
     tl.querySelectorAll('.tl-card').forEach(function (card) {
@@ -4443,17 +4826,20 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       title: d ? 'Edit destination' : 'Add destination',
       submitLabel: d ? 'Save' : 'Add destination',
       fields: [
-        { k: 'name', label: 'Place name', required: true, placeholder: 'Santorini', span: 2 },
+        { k: 'name', label: 'Place', required: true, type: 'place', lat: v.lat, lng: v.lng, placeholder: 'Santorini, or use the map', span: 2 },
         { k: 'country', label: 'Country' },
         { k: 'region', label: 'State / region' },
-        { k: 'lat', label: 'Latitude', placeholder: '36.3932' },
-        { k: 'lng', label: 'Longitude', placeholder: '25.4615' },
         { k: 'notes', label: 'Notes', type: 'textarea', span: 2 }
       ],
-      values: v,
+      values: Object.assign({}, v, { nameLat: v.lat, nameLng: v.lng }),
       onSubmit: function (vals) {
         const target = d || v;
-        Object.keys(vals).forEach(function (k) { target[k] = vals[k]; });
+        Object.keys(vals).forEach(function (k) {
+          if (k === 'nameLat' || k === 'nameLng') return;
+          target[k] = vals[k];
+        });
+        target.lat = vals.nameLat == null ? (target.lat || '') : vals.nameLat;
+        target.lng = vals.nameLng == null ? (target.lng || '') : vals.nameLng;
         if (!d) list.push(target);
         return APP.saveTrip(t).then(function () { APP.renderView(); APP.toast(d ? 'Destination updated.' : 'Destination added.', 'ok'); });
       }
@@ -4949,23 +5335,110 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       ['Electronics', 'Phone', 1], ['Chargers', 'Phone charger', 1], ['Travel documents', 'ID / passport', 1],
       ['Medicines', 'Basic first-aid', 1]
     ],
-    'Beach holiday': [
-      ['Clothing', 'Swimwear', 2], ['Clothing', 'Shorts & vests', 3], ['Footwear', 'Flip-flops', 1],
-      ['Toiletries', 'After-sun lotion', 1], ['Toiletries', 'Sunscreen SPF 50', 1], ['Personal accessories', 'Sun hat', 1],
-      ['Personal accessories', 'Sunglasses', 1], ['Electronics', 'Waterproof pouch', 1], ['Travel documents', 'ID / passport', 1]
-    ],
     'Business trip': [
       ['Clothing', 'Formal shirt', 3], ['Clothing', 'Blazer', 1], ['Footwear', 'Formal shoes', 1],
       ['Electronics', 'Laptop', 1], ['Chargers', 'Laptop charger', 1], ['Electronics', 'Presentation clicker', 1],
       ['Travel documents', 'ID / passport', 1], ['Travel documents', 'Hotel confirmation', 1], ['Personal accessories', 'Visiting cards', 1]
     ],
+    'International trip': [
+      ['Travel documents', 'Passport', 1], ['Travel documents', 'Visa printout', 1],
+      ['Travel documents', 'Travel insurance copy', 1], ['Travel documents', 'Passport-size photos', 4],
+      ['Travel documents', 'Flight & hotel printouts', 1], ['Electronics', 'Universal power adapter', 1],
+      ['Electronics', 'eSIM / local SIM', 1], ['Personal accessories', 'Forex card & some cash', 1],
+      ['Personal accessories', 'Luggage tags', 2], ['Clothing', 'Layers for the flight', 1],
+      ['Medicines', 'Prescription copies', 1], ['Toiletries', 'Small liquids in a clear pouch', 1]
+    ],
+    'Solo backpacking': [
+      ['Clothing', 'Quick-dry clothes', 4], ['Clothing', 'Compact rain shell', 1], ['Footwear', 'Broken-in shoes', 1],
+      ['Personal accessories', 'Packing cubes', 3], ['Personal accessories', 'Money belt', 1],
+      ['Personal accessories', 'Padlocks', 2], ['Personal accessories', 'Quick-dry towel', 1],
+      ['Toiletries', 'Laundry bag', 1], ['Electronics', 'Power bank', 1], ['Travel documents', 'Document copies (cloud + paper)', 1],
+      ['Medicines', 'Personal first-aid kit', 1]
+    ],
+    'Family trip (with kids)': [
+      ['Kids', "Children's clothes (2 per day)", 6], ['Kids', 'Diapers / pull-ups', 20], ['Kids', 'Wet wipes', 2],
+      ['Kids', 'Favourite snacks', 5], ['Kids', 'Water bottles', 2], ['Kids', 'Small toys / activity books', 3],
+      ['Kids', 'Stroller or carrier', 1], ['Kids', 'Spare set of clothes in the day bag', 2],
+      ['Medicines', "Children's paracetamol & ORS", 1], ['Medicines', 'Thermometer', 1],
+      ['Toiletries', 'Baby sunscreen', 1], ['Travel documents', "Kids' ID / birth certificate copies", 1],
+      ['Clothing', 'Adults: comfortable layers', 3], ['Personal accessories', 'Extra cloth bags for spills', 2]
+    ],
+    'Travelling with parents': [
+      ['Medicines', 'Regular medicines (full course + 3 days extra)', 1], ['Medicines', 'Prescription copies', 1],
+      ['Medicines', 'BP / sugar monitor if used', 1], ['Medicines', 'Knee or ankle support', 1],
+      ['Personal accessories', 'Reading glasses + spare pair', 1], ['Personal accessories', 'Walking stick (foldable)', 1],
+      ['Personal accessories', 'Emergency contact card in the wallet', 1], ['Footwear', 'Cushioned walking shoes', 1],
+      ['Clothing', 'Light shawl / stole', 2], ['Personal accessories', 'Thermos flask', 1],
+      ['Travel documents', 'Insurance and hospital list', 1]
+    ],
+    'Temple / pilgrimage': [
+      ['Devotional items', 'Pooja items pouch (kumkum, camphor, agarbatti)', 1],
+      ['Devotional items', 'Prasad / offering box', 1], ['Devotional items', 'Small bell or diya if needed', 1],
+      ['Clothing', 'Traditional wear (kurta / saree / dhoti)', 2], ['Clothing', 'Modest full-length clothes', 2],
+      ['Clothing', 'Head covering / stole', 1], ['Clothing', 'Socks (for barefoot temples)', 2],
+      ['Footwear', 'Slip-on footwear (easy to remove)', 1], ['Personal accessories', 'Cloth bag for shoes', 1],
+      ['Personal accessories', 'Cash for offerings & donations', 1], ['Personal accessories', 'Water bottle', 1],
+      ['Toiletries', 'Sanitiser & wet wipes', 1], ['Medicines', 'Basic first-aid', 1],
+      ['Travel documents', 'ID proof for darshan booking', 1]
+    ],
+    'Wedding / family function': [
+      ['Clothing', 'Outfit for the main function', 1], ['Clothing', 'Outfit for the reception / sangeet', 1],
+      ['Clothing', 'Casual change of clothes', 2], ['Personal accessories', 'Jewellery / accessories pouch', 1],
+      ['Personal accessories', 'Matching footwear (2 pairs)', 2], ['Personal accessories', 'Gift for the couple', 1],
+      ['Personal accessories', 'Safety pins, spare buttons, sewing kit', 1], ['Toiletries', 'Makeup kit & remover', 1],
+      ['Electronics', 'Steamer / travel iron', 1], ['Electronics', 'Power bank', 1],
+      ['Personal accessories', 'Envelope with cash for shagun', 1]
+    ],
+    'Hill station / winter': [
+      ['Clothing', 'Thermals (top & bottom)', 2], ['Clothing', 'Sweater / fleece', 2], ['Clothing', 'Windproof jacket', 1],
+      ['Clothing', 'Woollen socks', 3], ['Personal accessories', 'Beanie & gloves', 1], ['Personal accessories', 'Muffler', 1],
+      ['Footwear', 'Waterproof walking shoes', 1], ['Toiletries', 'Cold cream & lip balm', 1],
+      ['Medicines', 'Cold & cough tablets', 1], ['Personal accessories', 'Hot water bag', 1],
+      ['Electronics', 'Extra camera battery (cold drains it)', 1]
+    ],
+    'Monsoon / rainy trip': [
+      ['Clothing', 'Quick-dry clothes', 3], ['Clothing', 'Light rain jacket / poncho', 1],
+      ['Footwear', 'Waterproof sandals', 1], ['Footwear', 'Spare dry footwear', 1],
+      ['Personal accessories', 'Compact umbrella', 1], ['Personal accessories', 'Waterproof bag cover', 1],
+      ['Personal accessories', 'Dry bag for phone & documents', 1], ['Toiletries', 'Insect repellent', 1],
+      ['Medicines', 'Anti-fungal powder & basic first-aid', 1], ['Clothing', 'Extra plastic bags for wet clothes', 3]
+    ],
+    'Road trip': [
+      ['Travel documents', 'Driving licence & RC', 1], ['Travel documents', 'Insurance & PUC copy', 1],
+      ['Car kit', 'Spare key', 1], ['Car kit', 'Tyre repair kit & jack', 1], ['Car kit', 'Jumper cables', 1],
+      ['Car kit', 'Phone mount & car charger', 1], ['Personal accessories', 'Offline maps downloaded', 1],
+      ['Personal accessories', 'Snacks & water for the car', 1], ['Personal accessories', 'Cooler bag', 1],
+      ['Medicines', 'Motion sickness tablets', 1], ['Medicines', 'Basic first-aid', 1], ['Electronics', 'Power bank', 1]
+    ],
+    'Beach holiday': [
+      ['Clothing', 'Swimwear', 2], ['Clothing', 'Shorts & vests', 3], ['Footwear', 'Flip-flops', 1],
+      ['Toiletries', 'After-sun lotion', 1], ['Toiletries', 'Sunscreen SPF 50', 1], ['Personal accessories', 'Sun hat', 1],
+      ['Personal accessories', 'Sunglasses', 1], ['Electronics', 'Waterproof pouch', 1], ['Travel documents', 'ID / passport', 1]
+    ],
     'Trekking': [
       ['Adventure equipment', 'Trekking poles', 1], ['Adventure equipment', 'Head torch', 1],
       ['Clothing', 'Thermal layers', 2], ['Clothing', 'Rain jacket', 1], ['Footwear', 'Trekking boots', 1],
       ['Medicines', 'Blister plasters', 1], ['Medicines', 'Water purification tablets', 1], ['Toiletries', 'Wet wipes', 1],
-      ['Clothing', 'Socks (wool)', 3]
+      ['Clothing', 'Socks (wool)', 3], ['Adventure equipment', 'Reusable water bottle', 2],
+      ['Medicines', 'ORS sachets', 3]
+    ],
+    'Camping & safari': [
+      ['Adventure equipment', 'Tent & pegs (if not provided)', 1], ['Adventure equipment', 'Sleeping bag / mat', 1],
+      ['Adventure equipment', 'Torch & spare batteries', 1], ['Clothing', 'Neutral-coloured clothes', 3],
+      ['Clothing', 'Full-sleeve shirt & trousers for the evening', 2], ['Personal accessories', 'Binoculars', 1],
+      ['Toiletries', 'Insect repellent', 1], ['Toiletries', 'Wet wipes & sanitiser', 1],
+      ['Personal accessories', 'Reusable bottle & dry snacks', 1], ['Medicines', 'Basic first-aid', 1],
+      ['Electronics', 'Power bank', 1]
     ]
   };
+
+  // grouped for the picker so a long list stays readable
+  const PACK_GROUPS = [
+    ['Essentials', ['Weekend basics', 'Business trip', 'International trip', 'Solo backpacking']],
+    ['Family & seniors', ['Family trip (with kids)', 'Travelling with parents']],
+    ['Faith & culture', ['Temple / pilgrimage', 'Wedding / family function']],
+    ['Outdoors & weather', ['Beach holiday', 'Trekking', 'Hill station / winter', 'Monsoon / rainy trip', 'Camping & safari', 'Road trip']]
+  ];
 
   APP.views.packing = function () {
     const t = APP.activeTrip();
@@ -5072,8 +5545,14 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       title: 'Packing templates',
       size: 'narrow',
       body: '<p class="small muted">Add a ready-made list, then edit or delete any item.</p><div class="stack">' +
-        Object.keys(PACK_TEMPLATES).map(function (k) {
-          return '<button class="btn btn-block" data-tpl="' + U.attr(k) + '" type="button">' + APP.ico('copy') + ' ' + U.esc(k) + ' <span class="muted small">(' + PACK_TEMPLATES[k].length + ' items)</span></button>';
+        PACK_GROUPS.map(function (g) {
+          return '<div class="tpl-group">' +
+            '<div class="tpl-group-title">' + U.esc(g[0]) + '</div>' +
+            '<div class="tpl-grid">' + g[1].filter(function (k) { return PACK_TEMPLATES[k]; }).map(function (k) {
+              return '<button class="btn" data-tpl="' + U.attr(k) + '" type="button" style="justify-content:space-between;text-align:left">' +
+                '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis">' + APP.ico('copy') + ' ' + U.esc(k) + '</span>' +
+                '<span class="muted small" style="flex:none">' + PACK_TEMPLATES[k].length + '</span></button>';
+            }).join('') + '</div></div>';
         }).join('') + '</div>',
       footer: '<button class="btn" data-close type="button">Cancel</button>',
       onMount: function (modal, close) {
@@ -10172,6 +10651,261 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
 })();
 
 
+/* ---------- collab.js ---------- */
+/* =====================================================================
+   Collaboration — share a trip with friends as editor or viewer
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U, AUTH = APP.AUTH;
+  APP.actions = APP.actions || {};
+
+  /* ------------------------------------------------------------- permissions */
+  APP.roleOf = function (trip) {
+    if (!trip) return null;
+    if (AUTH.user && trip.ownerId === AUTH.user.id) return 'owner';
+    if (trip._role) return trip._role;                     // server mode
+    const m = (trip.members || []).find(function (x) { return AUTH.user && x.userId === AUTH.user.id; });
+    return m ? m.role : null;
+  };
+  APP.canEdit = function (trip) {
+    const r = APP.roleOf(trip);
+    return r === 'owner' || r === 'editor';
+  };
+  APP.isViewer = function (trip) { return APP.roleOf(trip) === 'viewer'; };
+  APP.isSharedWithMe = function (trip) {
+    return !!trip && APP.roleOf(trip) !== 'owner' && !!APP.roleOf(trip);
+  };
+
+  // a single choke point: nothing is written for a trip you may only view
+  const baseSave = APP.saveTrip;
+  APP.saveTrip = function (trip, silent) {
+    if (trip && APP.roleOf(trip) === 'viewer') {
+      APP.toast('This trip is shared with you as a viewer — ask the owner for edit access.', 'err', 6000);
+      return Promise.resolve(false);
+    }
+    return baseSave(trip, silent);
+  };
+  const baseRemove = APP.removeTrip;
+  APP.removeTrip = function (id) {
+    const trip = (APP.trips || []).find(function (t) { return t.id === id; });
+    if (trip && APP.roleOf(trip) !== 'owner') {
+      APP.toast('Only the owner can delete this trip.', 'err', 5000);
+      return Promise.resolve(false);
+    }
+    return baseRemove(id);
+  };
+
+  /* --------------------------------------------------------- local invitations */
+  /** In local mode an invitation is a member row with no userId; it is claimed
+   *  when an account with that email signs in on this device. */
+  APP.claimLocalInvites = async function () {
+    if (AUTH.mode !== 'local' || !AUTH.user) return 0;
+    const all = await APP.Store.all();
+    let claimed = 0;
+    for (const trip of all) {
+      let changed = false;
+      (trip.members || []).forEach(function (m) {
+        if (!m.userId && (m.email || '').toLowerCase() === (AUTH.user.email || '').toLowerCase()) {
+          m.userId = AUTH.user.id;
+          m.name = AUTH.user.name;
+          changed = true;
+          claimed++;
+        }
+      });
+      if (changed) await APP.Store.put(Object.assign({}, trip, { updatedAt: new Date().toISOString() }));
+    }
+    return claimed;
+  };
+
+  /* ------------------------------------------------------------- share dialog */
+  APP.shareModal = async function (trip) {
+    if (!trip) return;
+    if (APP.roleOf(trip) !== 'owner') {
+      return APP.toast('Only the owner can manage sharing for this trip.', 'err', 5000);
+    }
+    let members = [];
+    let pendingCount = 0;
+    try {
+      if (AUTH.mode === 'server') {
+        const res = await APP.API.call('/api/trips/' + encodeURIComponent(trip.id) + '/share');
+        members = res.members || [];
+      } else {
+        members = (trip.members || []).slice();
+      }
+    } catch (e) {
+      return APP.toast(e.message, 'err', 5000);
+    }
+
+    const roleLabel = function (r) { return r === 'viewer' ? 'Can view' : 'Can edit'; };
+    const list = members.length
+      ? members.map(function (m) {
+          return '<div class="item" style="padding:10px 12px">' +
+            '<div class="ico">' + APP.ico('users') + '</div>' +
+            '<div class="body"><strong>' + U.esc(m.name || m.email) + '</strong>' +
+              '<div class="tiny muted">' + U.esc(m.email) + (m.userId ? '' : ' · invitation pending') + '</div></div>' +
+            '<div class="end row" style="gap:6px">' +
+              '<select class="btn btn-sm" data-act="share-role" data-id="' + U.attr(m.userId || m.email) + '" style="padding:6px 8px">' +
+                '<option value="editor"' + (m.role !== 'viewer' ? ' selected' : '') + '>Can edit</option>' +
+                '<option value="viewer"' + (m.role === 'viewer' ? ' selected' : '') + '>Can view</option>' +
+              '</select>' +
+              '<button class="icon-btn" data-act="share-remove" data-id="' + U.attr(m.userId || m.email) + '" title="Remove access">' + APP.ico('trash') + '</button>' +
+            '</div></div>';
+        }).join('')
+      : '<p class="small muted">Nobody else has access yet.</p>';
+
+    APP.openModal({
+      title: 'Share “' + (trip.title || 'this trip') + '”',
+      size: 'wide',
+      body:
+        '<p class="small muted" style="margin-top:-4px">People with <strong>can edit</strong> add and change days, activities, budget and packing. ' +
+        '<strong>Can view</strong> opens everything read-only. The owner is always you and cannot be removed.</p>' +
+        '<div class="field" style="margin-top:12px"><label>Add someone by email</label>' +
+          '<div class="row" style="gap:8px">' +
+            '<input type="email" id="share-email" placeholder="friend@example.com" style="flex:1 1 220px">' +
+            '<select id="share-role" style="flex:0 0 130px"><option value="editor">Can edit</option><option value="viewer">Can view</option></select>' +
+            '<button class="btn btn-primary" data-act="share-add">' + APP.ico('plus') + ' Add</button>' +
+          '</div>' +
+          '<span class="hint">' + (AUTH.mode === 'server'
+            ? 'If they do not have an account yet, the invitation applies the moment they sign up with that address.'
+            : 'Local accounts live in this browser only — this works for another account on this device. To collaborate across devices, use a server.') + '</span>' +
+        '</div>' +
+        '<div class="card" style="margin-top:14px;background:var(--panel-2)"><div class="card-head"><h3 style="font-size:.9rem">People with access</h3>' +
+        '<span class="spacer"></span><span class="chip">' + members.length + '</span></div>' + list + '</div>',
+      footer: '<button class="btn" data-close>Done</button>'
+    });
+  };
+
+  async function refreshShare(trip) {
+    await APP.shareModal(trip);
+  }
+
+  APP.actions['share-trip'] = function (el) {
+    const trip = APP.trip(el.dataset.id);
+    APP.shareModal(trip);
+  };
+
+  APP.actions['share-add'] = async function () {
+    const trip = APP.activeTrip();
+    if (!trip) return;
+    const email = ((U.byId('share-email') || {}).value || '').trim().toLowerCase();
+    const role = (U.byId('share-role') || {}).value || 'editor';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return APP.toast('Enter a valid email address.', 'err');
+
+    try {
+      if (AUTH.mode === 'server') {
+        const res = await APP.API.call('/api/trips/' + encodeURIComponent(trip.id) + '/share', {
+          method: 'POST', body: { email: email, role: role }
+        });
+        APP.toast(res.message || 'Access granted.', 'ok', 5000);
+      } else {
+        const users = await APP.localUsers();
+        const target = users.find(function (u) { return u.email === email; });
+        if (target && target.id === AUTH.user.id) return APP.toast('That is your own address.', 'err');
+        if ((trip.members || []).some(function (m) { return m.email === email; })) {
+          return APP.toast('That person already has access.', 'err');
+        }
+        trip.members = trip.members || [];
+        trip.members.push({
+          userId: target ? target.id : null,
+          name: target ? target.name : '',
+          email: email,
+          role: role,
+          addedAt: new Date().toISOString()
+        });
+        await APP.saveTrip(trip);
+        APP.toast(target ? 'Access granted.' : 'Invitation saved — it applies when that email signs in here.', 'ok', 5500);
+      }
+      await refreshShare(trip);
+    } catch (e) {
+      APP.toast(e.message, 'err', 5000);
+    }
+  };
+
+  APP.actions['share-role'] = async function (el) {
+    const trip = APP.activeTrip();
+    if (!trip) return;
+    const role = el.value;
+    try {
+      if (AUTH.mode === 'server') {
+        await APP.API.call('/api/trips/' + encodeURIComponent(trip.id) + '/share/' + encodeURIComponent(el.dataset.id), {
+          method: 'PATCH', body: { role: role }
+        });
+      } else {
+        const m = (trip.members || []).find(function (x) { return (x.userId || x.email) === el.dataset.id; });
+        if (m) m.role = role;
+        await APP.saveTrip(trip);
+      }
+      APP.toast('Access updated.', 'ok');
+      await refreshShare(trip);
+    } catch (e) {
+      APP.toast(e.message, 'err', 5000);
+    }
+  };
+
+  APP.actions['share-remove'] = async function (el) {
+    const trip = APP.activeTrip();
+    if (!trip) return;
+    const ok = await APP.confirm({
+      title: 'Remove access?',
+      message: 'They will no longer see this trip. Their own trips are untouched.',
+      confirmLabel: 'Remove access',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      if (AUTH.mode === 'server') {
+        await APP.API.call('/api/trips/' + encodeURIComponent(trip.id) + '/share/' + encodeURIComponent(el.dataset.id), { method: 'DELETE' });
+      } else {
+        trip.members = (trip.members || []).filter(function (m) { return (m.userId || m.email) !== el.dataset.id; });
+        await APP.saveTrip(trip);
+      }
+      APP.toast('Access removed.', 'ok');
+      await refreshShare(trip);
+    } catch (e) {
+      APP.toast(e.message, 'err', 5000);
+    }
+  };
+
+  /* ------------------------------------------------------------ read-only UI */
+  APP.applyReadOnly = function () {
+    const trip = APP.activeTrip();
+    const readonly = !!trip && !APP.canEdit(trip);
+    document.body.classList.toggle('readonly', readonly);
+    return readonly;
+  };
+
+  /* ------------------------------------------------- live updates (polling) */
+  let pollTimer = null;
+  APP.startCollabPolling = function () {
+    if (pollTimer) clearInterval(pollTimer);
+    if (AUTH.mode !== 'server' || !AUTH.user) return;
+    pollTimer = setInterval(async function () {
+      if (document.hidden) return;
+      try {
+        const res = await APP.API.call('/api/trips');
+        const incoming = res.trips || [];
+        let changed = 0;
+        let activeChanged = false;
+        incoming.forEach(function (remote) {
+          const local = (APP.allStoredTrips || []).find(function (t) { return t.id === remote.id; });
+          if (!local || (remote.updatedAt || '') > (local.updatedAt || '')) {
+            changed++;
+            if (APP.prefs.activeTripId === remote.id) activeChanged = true;
+            APP.Store.put(APP.migrateTrip(remote));
+          }
+        });
+        if (changed) {
+          await APP.loadUserTrips();
+          if (activeChanged) APP.renderView();
+          APP.toast(changed + ' trip(s) updated by someone else.', 'ok', 4000);
+        }
+      } catch (e) { /* stay quiet while offline */ }
+    }, 25000);
+  };
+})();
+
+
 /* ---------- authview.js ---------- */
 /* =====================================================================
    Sign-in screen, account menu, account settings
@@ -10949,7 +11683,15 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   'use strict';
   const APP = window.APP, U = APP.U;
 
+  const TRIP_ROUTES = ['itinerary', 'travellers', 'destinations', 'transport', 'accommodation',
+    'food', 'budget', 'shopping', 'packing', 'documents', 'calendar', 'gallery', 'notes'];
+
   APP.afterRender = function (route) {
+    if (APP.applyReadOnly) {
+      const trip = APP.activeTrip && APP.activeTrip();
+      const readOnly = !!trip && APP.canEdit && !APP.canEdit(trip) && TRIP_ROUTES.indexOf(route) !== -1;
+      document.body.classList.toggle('readonly', readOnly);
+    }
     if (route !== 'budget') APP.destroyCharts();
     switch (route) {
       case 'itinerary': APP.bindTimelineDnD(); break;

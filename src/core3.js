@@ -7,7 +7,7 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.3.0';
+  APP.version = '3.4.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -295,7 +295,10 @@
     APP.setRoute(known.indexOf(r) !== -1 ? r : 'dashboard');
     APP.applyTripTheme(APP.activeTrip());
     await APP.offerLegacyTrips();
+    if (APP.claimLocalInvites) await APP.claimLocalInvites();
+    await APP.loadUserTrips();
     APP.syncPull && APP.syncPull();
+    if (APP.startCollabPolling) APP.startCollabPolling();
     if (APP.pendingExternalFile) {
       const pending = APP.pendingExternalFile;
       APP.pendingExternalFile = null;
@@ -357,7 +360,9 @@
     const uid = AUTH.user ? AUTH.user.id : null;
     APP.allStoredTrips = all || [];
     APP.trips = (all || []).filter(function (t) {
-      return t.ownerId === uid;
+      if (t.ownerId === uid) return true;
+      // trips shared with this account (owner keeps them in their own list)
+      return (t.members || []).some(function (m) { return m.userId === uid; });
     }).map(function (t) { return APP.migrateTrip(t); }).sort(function (a, b) {
       return (a.departDate || '') < (b.departDate || '') ? 1 : -1;
     });
@@ -450,10 +455,15 @@
 
   const origSaveTrip = APP.saveTrip;
   APP.saveTrip = function (trip, silent) {
-    if (trip && AUTH.user) trip.ownerId = AUTH.user.id;
+    // a shared trip keeps its owner; only a brand-new trip is owned by the writer
+    if (trip && AUTH.user && !trip.ownerId) trip.ownerId = AUTH.user.id;
     const known = !!(trip && (APP.trips || []).some(function (t) { return t.id === trip.id; }));
     return origSaveTrip(trip, silent).then(function (ok) {
       if (ok && APP.syncPush) APP.syncPush(trip);
+      if (ok && trip && !APP.prefs.activeTripId) {
+        APP.prefs.activeTripId = trip.id;   // first trip becomes the active one
+        APP.savePrefs();
+      }
       if (ok && trip) APP.logEvent(known ? 'updated' : 'created', trip);
       return ok;
     });

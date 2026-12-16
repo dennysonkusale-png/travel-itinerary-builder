@@ -73,6 +73,37 @@
 | 50 | Server: with `REGISTRATION_CODE` set, registration returns 403 without/with a wrong code and 201 with the right one | Pass |
 | 51 | Server: `/api/health` advertises `features.registrationCode` so the form asks for it | Pass |
 
+### Collaboration (v3.4.0)
+| # | Check | Result |
+|---|---|---|
+| 52 | Local: owner shares a trip; the friend sees it with role “editor” | Pass |
+| 53 | Local: editor saves a change and the owner sees it | Pass |
+| 54 | Local: owner demotes to viewer; the friend's app turns read-only and hides edit buttons | Pass |
+| 55 | Local: a viewer's save is refused by the guard (`saveTrip` returns false) | Pass |
+| 56 | Local: a non-member sees no shared trips; a pending invite applies when that email signs up | Pass |
+| 57 | Server: `POST /share` grants editor access; duplicate invites return 409 | Pass |
+| 58 | Server: editor saves; the change lands in the owner's copy and `ownerId` is unchanged | Pass |
+| 59 | Server: viewer save → 403; editor cannot invite (403) or delete (403); non-member sees nothing | Pass |
+| 60 | Server: pending invite by email applies at registration | Pass |
+| 61 | Server: removing access makes the trip disappear for that member | Pass |
+
+### Locations (v3.4.0)
+| # | Check | Result |
+|---|---|---|
+| 62 | Activity and destination forms show the place picker with “my location” and “pick on map” | Pass |
+| 63 | Dropdown lists places from the trip first, then the built-in destinations | Pass |
+| 64 | Choosing a suggestion fills the name and its coordinates | Pass |
+| 65 | Saved activity keeps `lat`/`lng` | Pass |
+| 66 | Map picker opens with tiles and a draggable pin | Pass |
+| 67 | “My location” fills coordinates from the geolocation API | Pass |
+| 68 | Android host requests the location permission and grants the WebView origin | Pass (code path) |
+
+### Packing templates (v3.4.0)
+| # | Check | Result |
+|---|---|---|
+| 69 | 14 templates in 4 groups, including family, temple/pilgrimage, winter, wedding, monsoon, road trip, international, seniors | Pass |
+| 70 | Adding a template fills the checklist and templates stack | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

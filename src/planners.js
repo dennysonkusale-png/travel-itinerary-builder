@@ -215,17 +215,20 @@
       title: d ? 'Edit destination' : 'Add destination',
       submitLabel: d ? 'Save' : 'Add destination',
       fields: [
-        { k: 'name', label: 'Place name', required: true, placeholder: 'Santorini', span: 2 },
+        { k: 'name', label: 'Place', required: true, type: 'place', lat: v.lat, lng: v.lng, placeholder: 'Santorini, or use the map', span: 2 },
         { k: 'country', label: 'Country' },
         { k: 'region', label: 'State / region' },
-        { k: 'lat', label: 'Latitude', placeholder: '36.3932' },
-        { k: 'lng', label: 'Longitude', placeholder: '25.4615' },
         { k: 'notes', label: 'Notes', type: 'textarea', span: 2 }
       ],
-      values: v,
+      values: Object.assign({}, v, { nameLat: v.lat, nameLng: v.lng }),
       onSubmit: function (vals) {
         const target = d || v;
-        Object.keys(vals).forEach(function (k) { target[k] = vals[k]; });
+        Object.keys(vals).forEach(function (k) {
+          if (k === 'nameLat' || k === 'nameLng') return;
+          target[k] = vals[k];
+        });
+        target.lat = vals.nameLat == null ? (target.lat || '') : vals.nameLat;
+        target.lng = vals.nameLng == null ? (target.lng || '') : vals.nameLng;
         if (!d) list.push(target);
         return APP.saveTrip(t).then(function () { APP.renderView(); APP.toast(d ? 'Destination updated.' : 'Destination added.', 'ok'); });
       }

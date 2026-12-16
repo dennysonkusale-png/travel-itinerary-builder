@@ -287,23 +287,110 @@
       ['Electronics', 'Phone', 1], ['Chargers', 'Phone charger', 1], ['Travel documents', 'ID / passport', 1],
       ['Medicines', 'Basic first-aid', 1]
     ],
-    'Beach holiday': [
-      ['Clothing', 'Swimwear', 2], ['Clothing', 'Shorts & vests', 3], ['Footwear', 'Flip-flops', 1],
-      ['Toiletries', 'After-sun lotion', 1], ['Toiletries', 'Sunscreen SPF 50', 1], ['Personal accessories', 'Sun hat', 1],
-      ['Personal accessories', 'Sunglasses', 1], ['Electronics', 'Waterproof pouch', 1], ['Travel documents', 'ID / passport', 1]
-    ],
     'Business trip': [
       ['Clothing', 'Formal shirt', 3], ['Clothing', 'Blazer', 1], ['Footwear', 'Formal shoes', 1],
       ['Electronics', 'Laptop', 1], ['Chargers', 'Laptop charger', 1], ['Electronics', 'Presentation clicker', 1],
       ['Travel documents', 'ID / passport', 1], ['Travel documents', 'Hotel confirmation', 1], ['Personal accessories', 'Visiting cards', 1]
     ],
+    'International trip': [
+      ['Travel documents', 'Passport', 1], ['Travel documents', 'Visa printout', 1],
+      ['Travel documents', 'Travel insurance copy', 1], ['Travel documents', 'Passport-size photos', 4],
+      ['Travel documents', 'Flight & hotel printouts', 1], ['Electronics', 'Universal power adapter', 1],
+      ['Electronics', 'eSIM / local SIM', 1], ['Personal accessories', 'Forex card & some cash', 1],
+      ['Personal accessories', 'Luggage tags', 2], ['Clothing', 'Layers for the flight', 1],
+      ['Medicines', 'Prescription copies', 1], ['Toiletries', 'Small liquids in a clear pouch', 1]
+    ],
+    'Solo backpacking': [
+      ['Clothing', 'Quick-dry clothes', 4], ['Clothing', 'Compact rain shell', 1], ['Footwear', 'Broken-in shoes', 1],
+      ['Personal accessories', 'Packing cubes', 3], ['Personal accessories', 'Money belt', 1],
+      ['Personal accessories', 'Padlocks', 2], ['Personal accessories', 'Quick-dry towel', 1],
+      ['Toiletries', 'Laundry bag', 1], ['Electronics', 'Power bank', 1], ['Travel documents', 'Document copies (cloud + paper)', 1],
+      ['Medicines', 'Personal first-aid kit', 1]
+    ],
+    'Family trip (with kids)': [
+      ['Kids', "Children's clothes (2 per day)", 6], ['Kids', 'Diapers / pull-ups', 20], ['Kids', 'Wet wipes', 2],
+      ['Kids', 'Favourite snacks', 5], ['Kids', 'Water bottles', 2], ['Kids', 'Small toys / activity books', 3],
+      ['Kids', 'Stroller or carrier', 1], ['Kids', 'Spare set of clothes in the day bag', 2],
+      ['Medicines', "Children's paracetamol & ORS", 1], ['Medicines', 'Thermometer', 1],
+      ['Toiletries', 'Baby sunscreen', 1], ['Travel documents', "Kids' ID / birth certificate copies", 1],
+      ['Clothing', 'Adults: comfortable layers', 3], ['Personal accessories', 'Extra cloth bags for spills', 2]
+    ],
+    'Travelling with parents': [
+      ['Medicines', 'Regular medicines (full course + 3 days extra)', 1], ['Medicines', 'Prescription copies', 1],
+      ['Medicines', 'BP / sugar monitor if used', 1], ['Medicines', 'Knee or ankle support', 1],
+      ['Personal accessories', 'Reading glasses + spare pair', 1], ['Personal accessories', 'Walking stick (foldable)', 1],
+      ['Personal accessories', 'Emergency contact card in the wallet', 1], ['Footwear', 'Cushioned walking shoes', 1],
+      ['Clothing', 'Light shawl / stole', 2], ['Personal accessories', 'Thermos flask', 1],
+      ['Travel documents', 'Insurance and hospital list', 1]
+    ],
+    'Temple / pilgrimage': [
+      ['Devotional items', 'Pooja items pouch (kumkum, camphor, agarbatti)', 1],
+      ['Devotional items', 'Prasad / offering box', 1], ['Devotional items', 'Small bell or diya if needed', 1],
+      ['Clothing', 'Traditional wear (kurta / saree / dhoti)', 2], ['Clothing', 'Modest full-length clothes', 2],
+      ['Clothing', 'Head covering / stole', 1], ['Clothing', 'Socks (for barefoot temples)', 2],
+      ['Footwear', 'Slip-on footwear (easy to remove)', 1], ['Personal accessories', 'Cloth bag for shoes', 1],
+      ['Personal accessories', 'Cash for offerings & donations', 1], ['Personal accessories', 'Water bottle', 1],
+      ['Toiletries', 'Sanitiser & wet wipes', 1], ['Medicines', 'Basic first-aid', 1],
+      ['Travel documents', 'ID proof for darshan booking', 1]
+    ],
+    'Wedding / family function': [
+      ['Clothing', 'Outfit for the main function', 1], ['Clothing', 'Outfit for the reception / sangeet', 1],
+      ['Clothing', 'Casual change of clothes', 2], ['Personal accessories', 'Jewellery / accessories pouch', 1],
+      ['Personal accessories', 'Matching footwear (2 pairs)', 2], ['Personal accessories', 'Gift for the couple', 1],
+      ['Personal accessories', 'Safety pins, spare buttons, sewing kit', 1], ['Toiletries', 'Makeup kit & remover', 1],
+      ['Electronics', 'Steamer / travel iron', 1], ['Electronics', 'Power bank', 1],
+      ['Personal accessories', 'Envelope with cash for shagun', 1]
+    ],
+    'Hill station / winter': [
+      ['Clothing', 'Thermals (top & bottom)', 2], ['Clothing', 'Sweater / fleece', 2], ['Clothing', 'Windproof jacket', 1],
+      ['Clothing', 'Woollen socks', 3], ['Personal accessories', 'Beanie & gloves', 1], ['Personal accessories', 'Muffler', 1],
+      ['Footwear', 'Waterproof walking shoes', 1], ['Toiletries', 'Cold cream & lip balm', 1],
+      ['Medicines', 'Cold & cough tablets', 1], ['Personal accessories', 'Hot water bag', 1],
+      ['Electronics', 'Extra camera battery (cold drains it)', 1]
+    ],
+    'Monsoon / rainy trip': [
+      ['Clothing', 'Quick-dry clothes', 3], ['Clothing', 'Light rain jacket / poncho', 1],
+      ['Footwear', 'Waterproof sandals', 1], ['Footwear', 'Spare dry footwear', 1],
+      ['Personal accessories', 'Compact umbrella', 1], ['Personal accessories', 'Waterproof bag cover', 1],
+      ['Personal accessories', 'Dry bag for phone & documents', 1], ['Toiletries', 'Insect repellent', 1],
+      ['Medicines', 'Anti-fungal powder & basic first-aid', 1], ['Clothing', 'Extra plastic bags for wet clothes', 3]
+    ],
+    'Road trip': [
+      ['Travel documents', 'Driving licence & RC', 1], ['Travel documents', 'Insurance & PUC copy', 1],
+      ['Car kit', 'Spare key', 1], ['Car kit', 'Tyre repair kit & jack', 1], ['Car kit', 'Jumper cables', 1],
+      ['Car kit', 'Phone mount & car charger', 1], ['Personal accessories', 'Offline maps downloaded', 1],
+      ['Personal accessories', 'Snacks & water for the car', 1], ['Personal accessories', 'Cooler bag', 1],
+      ['Medicines', 'Motion sickness tablets', 1], ['Medicines', 'Basic first-aid', 1], ['Electronics', 'Power bank', 1]
+    ],
+    'Beach holiday': [
+      ['Clothing', 'Swimwear', 2], ['Clothing', 'Shorts & vests', 3], ['Footwear', 'Flip-flops', 1],
+      ['Toiletries', 'After-sun lotion', 1], ['Toiletries', 'Sunscreen SPF 50', 1], ['Personal accessories', 'Sun hat', 1],
+      ['Personal accessories', 'Sunglasses', 1], ['Electronics', 'Waterproof pouch', 1], ['Travel documents', 'ID / passport', 1]
+    ],
     'Trekking': [
       ['Adventure equipment', 'Trekking poles', 1], ['Adventure equipment', 'Head torch', 1],
       ['Clothing', 'Thermal layers', 2], ['Clothing', 'Rain jacket', 1], ['Footwear', 'Trekking boots', 1],
       ['Medicines', 'Blister plasters', 1], ['Medicines', 'Water purification tablets', 1], ['Toiletries', 'Wet wipes', 1],
-      ['Clothing', 'Socks (wool)', 3]
+      ['Clothing', 'Socks (wool)', 3], ['Adventure equipment', 'Reusable water bottle', 2],
+      ['Medicines', 'ORS sachets', 3]
+    ],
+    'Camping & safari': [
+      ['Adventure equipment', 'Tent & pegs (if not provided)', 1], ['Adventure equipment', 'Sleeping bag / mat', 1],
+      ['Adventure equipment', 'Torch & spare batteries', 1], ['Clothing', 'Neutral-coloured clothes', 3],
+      ['Clothing', 'Full-sleeve shirt & trousers for the evening', 2], ['Personal accessories', 'Binoculars', 1],
+      ['Toiletries', 'Insect repellent', 1], ['Toiletries', 'Wet wipes & sanitiser', 1],
+      ['Personal accessories', 'Reusable bottle & dry snacks', 1], ['Medicines', 'Basic first-aid', 1],
+      ['Electronics', 'Power bank', 1]
     ]
   };
+
+  // grouped for the picker so a long list stays readable
+  const PACK_GROUPS = [
+    ['Essentials', ['Weekend basics', 'Business trip', 'International trip', 'Solo backpacking']],
+    ['Family & seniors', ['Family trip (with kids)', 'Travelling with parents']],
+    ['Faith & culture', ['Temple / pilgrimage', 'Wedding / family function']],
+    ['Outdoors & weather', ['Beach holiday', 'Trekking', 'Hill station / winter', 'Monsoon / rainy trip', 'Camping & safari', 'Road trip']]
+  ];
 
   APP.views.packing = function () {
     const t = APP.activeTrip();
@@ -410,8 +497,14 @@
       title: 'Packing templates',
       size: 'narrow',
       body: '<p class="small muted">Add a ready-made list, then edit or delete any item.</p><div class="stack">' +
-        Object.keys(PACK_TEMPLATES).map(function (k) {
-          return '<button class="btn btn-block" data-tpl="' + U.attr(k) + '" type="button">' + APP.ico('copy') + ' ' + U.esc(k) + ' <span class="muted small">(' + PACK_TEMPLATES[k].length + ' items)</span></button>';
+        PACK_GROUPS.map(function (g) {
+          return '<div class="tpl-group">' +
+            '<div class="tpl-group-title">' + U.esc(g[0]) + '</div>' +
+            '<div class="tpl-grid">' + g[1].filter(function (k) { return PACK_TEMPLATES[k]; }).map(function (k) {
+              return '<button class="btn" data-tpl="' + U.attr(k) + '" type="button" style="justify-content:space-between;text-align:left">' +
+                '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis">' + APP.ico('copy') + ' ' + U.esc(k) + '</span>' +
+                '<span class="muted small" style="flex:none">' + PACK_TEMPLATES[k].length + '</span></button>';
+            }).join('') + '</div></div>';
         }).join('') + '</div>',
       footer: '<button class="btn" data-close type="button">Cancel</button>',
       onMount: function (modal, close) {

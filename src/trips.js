@@ -13,6 +13,7 @@
     opts = opts || {};
     const st = APP.tripStatus(t);
     const meta = APP.statusMeta(st);
+    const sharedWithMe = APP.isSharedWithMe && APP.isSharedWithMe(t);
     const dur = APP.duration(t);
     const n = (t.travellers || []).length;
     const cover = t.cover
@@ -20,7 +21,9 @@
       : '<div class="ph">' + APP.ico('globe') + '</div>';
     return '<article class="trip-card" data-act="open-trip" data-id="' + U.attr(t.id) + '" tabindex="0" role="button" aria-label="Open ' + U.attr(t.title || 'trip') + '">' +
       '<div class="trip-cover">' + cover +
-        '<span class="status"><span class="chip ' + (STATUS_CLASS[st] || '') + '">' + U.esc(meta.l) + '</span></span>' +
+        '<span class="status"><span class="chip ' + (STATUS_CLASS[st] || '') + '">' + U.esc(meta.l) + '</span>' +
+          (sharedWithMe ? '<span class="chip" style="margin-left:6px">' + APP.ico('users') + ' ' + (APP.roleOf(t) === 'viewer' ? 'View only' : 'Can edit') + '</span>' : '') +
+        '</span>' +
         '<span class="count">' + APP.ico('users') + ' ' + n + '</span>' +
       '</div>' +
       '<div class="trip-body">' +

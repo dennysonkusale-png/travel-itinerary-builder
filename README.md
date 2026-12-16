@@ -1,7 +1,7 @@
 # Travel Itinerary Builder
 
 [![CI](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml)
-![version](https://img.shields.io/badge/version-3.3.0-0f6fb8)
+![version](https://img.shields.io/badge/version-3.4.0-0f6fb8)
 ![node](https://img.shields.io/badge/node-%3E%3D18-339933)
 ![PWA](https://img.shields.io/badge/PWA-installable-5a0fc8)
 
@@ -49,6 +49,8 @@ To run the demo with real server accounts and sync instead, use the Node server 
 | **Views** | Dashboard with stats and countdowns, month/week/day calendar, map with route line, yearly travel statistics |
 | **Import / Export Centre** | Choose scope (all trips / selected trips / one trip / selected days) and modules, then export as a report or as data; imports with preview and duplicate handling |
 | **Accounts** | Sign-in, per-user trips, administrator dashboard with the account list and an itinerary-updates feed, in-app user manual, per-user default export format, email-an-export |
+| **Collaboration** | Share a trip with friends by email as **can edit** or **can view**; viewers get a read-only app; pending invitations apply when that email signs up; changes sync (server mode polls every 25 s) |
+| **Locations** | Every location field is a picker: type and pick from a dropdown of your trip's places plus 100 built-in destinations, use **my current location**, or drop a pin on the map — coordinates are saved for the map and route estimate |
 | **Look and feel** | Light/dark/system, 13 palettes plus custom colours, saved themes, fonts, background photo, text size |
 
 <p align="center">
@@ -97,6 +99,27 @@ Install: copy the file to the phone, allow “install unknown apps” for your b
 - Debug-signed, so it is for testing and sharing, **not** the Play Store. A store build needs your own keystore.
 - Printing is not available inside the app (WebView cannot print) — use **Export → PDF**; the app tells you this when you tap Print.
 - Prefer no APK? The PWA installs from Chrome: open the [live demo](#live-demo) → menu → *Add to Home screen*.
+
+## Picking a location
+
+Anywhere the app asks for a place (activities, days, destinations) you get three ways to fill it:
+
+1. **Type and pick** — the dropdown suggests places already in this trip first, then a built-in list of ~100 destinations (India and abroad) with coordinates.
+2. **My location** — uses the device position; needs permission, and a secure page (https or the app).
+3. **Pick on map** — a map opens with a search box; tap anywhere to drop a pin, drag it to adjust, then *Use this location*. Offline, it falls back to entering latitude/longitude by hand.
+
+The coordinates are stored on the record, so the trip map and the route estimate work without retyping anything. In the Android app the location permission is requested the first time you tap *My location*.
+
+## Sharing a trip
+
+Open a trip → **Share** (owner only) → add someone by email and pick **Can edit** or **Can view**.
+
+- **Can edit** — they can change days, activities, budget, packing and everything else, exactly like the owner. Their saves go to the owner's copy; ownership never changes hands.
+- **Can view** — everything opens read-only: edit buttons, quick-add and the floating button are hidden, drag-and-drop is off, and the save path itself refuses with a clear message (so it cannot be bypassed from the console).
+- Only the owner can invite, change a role, remove someone or delete the trip. Editors cannot invite others.
+- No account yet? The invitation is stored and applies the moment that email signs up.
+- Server mode: changes appear for everyone within 25 seconds (the app polls), and the share list lives with the trip.
+- Local mode: sharing works between accounts in the same browser; for friends on other devices, use the server.
 
 ## Put it online
 
@@ -227,4 +250,4 @@ How it is enforced:
 
 **Licence:** none has been chosen yet. Until one is added, the default copyright applies — add a `LICENSE` file (MIT and Apache-2.0 are common for projects like this) before distributing.
 
-Version 3.3.0 · schema 2 · December 2026
+Version 3.4.0 · schema 2 · December 2026
