@@ -1,7 +1,7 @@
 # Travel Itinerary Builder
 
 [![CI](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml)
-![version](https://img.shields.io/badge/version-3.0.0-0f6fb8)
+![version](https://img.shields.io/badge/version-3.1.0-0f6fb8)
 ![node](https://img.shields.io/badge/node-%3E%3D18-339933)
 ![PWA](https://img.shields.io/badge/PWA-installable-5a0fc8)
 
@@ -198,4 +198,4 @@ Manual and automated checks that were run for the current release — including 
 
 **Licence:** none has been chosen yet. Until one is added, the default copyright applies — add a `LICENSE` file (MIT and Apache-2.0 are common for projects like this) before distributing.
 
-Version 3.0.0 · schema 2 · December 2026
+Version 3.1.0 · schema 2 · December 2026
