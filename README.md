@@ -83,6 +83,20 @@ Any Node host works — VPS, Fly.io, Render, Railway, a Raspberry Pi. Put HTTPS 
 
 ---
 
+## Android app
+
+**[Download the APK](https://github.com/dennysonkusale-png/travel-itinerary-builder/releases/download/v3.0.0-android/Travel-Itinerary-Builder-v3.0.0-android.apk)** (712 KB, Android 7+)
+
+The APK is a thin WebView host around the same web build — no separate codebase. `app/` is bundled into the APK at build time, served on a secure local origin so IndexedDB, localStorage and the service worker behave exactly as in a browser. Exports (PDF, Excel, ZIP, …) are written to the phone's **Downloads** folder.
+
+Install: copy the file to the phone, allow “install unknown apps” for your browser or file manager when prompted, open it. Android will warn that the app is from an unknown developer — expected for a debug-signed build.
+
+- Built by [`.github/workflows/android.yml`](.github/workflows/android.yml) on every change; pushing a `v*` tag publishes a release with the APK attached.
+- Source and build notes: [`android/README.md`](android/README.md).
+- Debug-signed, so it is for testing and sharing, **not** the Play Store. A store build needs your own keystore.
+- Printing is not available inside the app (WebView cannot print) — use **Export → PDF**; the app tells you this when you tap Print.
+- Prefer no APK? The PWA installs from Chrome: open the [live demo](#live-demo) → menu → *Add to Home screen*.
+
 ## Accounts and roles
 
 | Role | Can do |
@@ -115,6 +129,7 @@ Reports take options: cover page and photo, A4/Letter, portrait/landscape, page 
 
 ```
 app/                  the built PWA (index.html + manifest + service worker + icons)
+android/              WebView app; bundles app/ into the APK
 src/                  modular sources; src/build.py assembles app/index.html
 server/               zero-dependency Node API: auth, trips, admin, email, static hosting
 docs/                 data model, import/export reference, API, deployment, QA checklist
