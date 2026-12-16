@@ -17,7 +17,7 @@ Runs offline-first in the browser as an installable PWA, with an optional zero-d
 
 The demo is the same `app/` folder served by GitHub Pages, running in **local-account mode**: create any account and your trips stay in your own browser — nothing is shared, and there is no backend to abuse. Map tiles, weather, currency rates and route estimates need internet; everything else works offline once the page has loaded.
 
-*Turning it on (one time, repo owner only):* **Settings → Pages → Source: Deploy from a branch → Branch: `main`, folder: `/app` → Save.** The site is live at the URL above about a minute later.
+*How it is published:* GitHub Pages serves this repository from the **root of `main`**. The root `index.html` is a one-line redirect to `app/index.html`, so the app works without changing any Pages setting. (If you prefer a clean root URL, set **Settings → Pages → folder `/app`** instead; the redirect then simply stops being used.)
 
 To run the demo with real server accounts and sync instead, use the Node server — see [Run it](#run-it).
 
