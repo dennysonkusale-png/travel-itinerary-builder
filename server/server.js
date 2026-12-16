@@ -340,10 +340,9 @@ async function handleApi(req, res, url) {
   if (parts[0] === 'health' && method === 'GET') {
     return sendJSON(res, 200, {
       app: 'travel-itinerary-builder',
-      version: '3.0.0',
+      version: '3.1.0',
       schema: 2,
       host: req.headers.host,
-      users: users.length,
       features: { email: !!(CONFIG.smtp && CONFIG.smtp.host), outbox: true, sync: true },
       time: nowISO()
     });
@@ -394,12 +393,15 @@ async function handleApi(req, res, url) {
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
     const user = users.find((u) => u.email === email);
-    if (!user) return sendJSON(res, 401, { error: 'No account with that email.' });
+    // One message for every failure so the endpoint cannot be used to discover
+    // which email addresses have accounts.
+    const invalid = 'Email or password is not correct.';
+    if (!user) return sendJSON(res, 401, { error: invalid });
     if (user.disabled) return sendJSON(res, 403, { error: 'This account has been disabled by the administrator.' });
     if (user.hasPassword) {
-      if (!password) return sendJSON(res, 401, { error: 'This account needs a password.' });
+      if (!password) return sendJSON(res, 401, { error: invalid });
       const check = scryptHash(password, user.salt);
-      if (!safeEqual(check.hash, user.hash)) return sendJSON(res, 401, { error: 'That password is not correct.' });
+      if (!safeEqual(check.hash, user.hash)) return sendJSON(res, 401, { error: invalid });
     }
     user.lastLoginAt = nowISO();
     await withLock(async () => {

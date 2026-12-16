@@ -7,7 +7,7 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.1.0';
+  APP.version = '3.2.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -197,7 +197,7 @@
       id: U.uid('usr'),
       name: input.name.trim(),
       email: email,
-      role: users.length ? (input.role === 'admin' ? 'admin' : 'member') : 'admin',
+      role: users.length ? 'member' : 'admin',
       hash: pw.hash, salt: pw.salt, iterations: pw.iterations,
       hasPassword: !!input.password,
       defaultFormat: input.defaultFormat || 'pdf',
@@ -213,12 +213,15 @@
   APP.loginLocal = async function (email, password) {
     const users = await AuthDB.all();
     const user = users.find(function (u) { return u.email === normaliseEmail(email); });
-    if (!user) throw new Error('No account with that email on this device.');
+    // Same message for an unknown email and a wrong password, so the sign-in form
+    // cannot be used to discover who has an account on this device.
+    const invalid = 'Email or password is not correct.';
+    if (!user) throw new Error(invalid);
     if (user.disabled) throw new Error('This account has been disabled by the administrator.');
     if (user.hasPassword) {
-      if (!password) throw new Error('This account needs a password.');
+      if (!password) throw new Error(invalid);
       const check = await hashPassword(password, user.salt, user.iterations);
-      if (check.hash !== user.hash) throw new Error('That password is not correct.');
+      if (check.hash !== user.hash) throw new Error(invalid);
     }
     user.lastLoginAt = new Date().toISOString();
     await AuthDB.put(user);
@@ -267,13 +270,28 @@
   };
 
   APP.signOut = function () {
+    // nothing about the previous account may survive into the next session
     APP.adminState = { users: null, loading: false, error: '' };
     AUTH.user = null;
     API.token = '';
     sessionClear();
     APP.trips = [];
+    APP.allStoredTrips = [];
+    APP.importState = null;
+    APP.pendingExternalFile = null;
+    if (APP.ioState) {
+      APP.ioState.tripIds = [];
+      APP.ioState.dayIds = [];
+      APP.ioState.tab = 'export';
+      APP.ioState.formatPicked = false;
+    }
+    if (APP.destroyCharts) APP.destroyCharts();
     APP.prefs.activeTripId = null;
+    APP.prefs.lastExport = null;
+    APP.prefs.lastBackup = null;
     APP.savePrefs();
+    try { localStorage.removeItem('tib.sync.v3'); } catch (e) {}
+    try { sessionStorage.removeItem('tib.noServer'); } catch (e) {}
     location.hash = '';
     if (APP.resetAuthTab) APP.resetAuthTab();
     APP.showAuth();

@@ -45,6 +45,22 @@
 | 30 | Service worker registers, app reloads offline with data intact | Pass |
 | 31 | No console errors on any of the 18 routes | Pass |
 
+### Isolation and privacy (v3.2.0)
+| # | Check | Result |
+|---|---|---|
+| 32 | Local: a member sees none of the administrator's trips | Pass |
+| 33 | Local: sign-in screen lists no accounts and no emails | Pass |
+| 34 | Local: unknown email and wrong password return the same message | Pass |
+| 35 | Local: a later account cannot be created as admin, even via the console API | Pass |
+| 36 | Local: a member opening `#/admin` gets “Administrators only” and the user list is never fetched | Pass |
+| 37 | Local: sign-out clears trips, import previews, active trip, last export, session and sync queue | Pass |
+| 38 | Server: member gets 403 from `/api/admin/users` and `/api/admin/export` | Pass |
+| 39 | Server: member cannot promote themselves, disable or delete the admin, or set a role via `/api/auth/me` | Pass |
+| 40 | Server: member cannot overwrite the admin's trip by reusing its id (writes to their own folder) | Pass |
+| 41 | Server: login messages identical for unknown email and wrong password | Pass |
+| 42 | Server: `/api/health` no longer reports the number of accounts | Pass |
+| 43 | Server: the administrator can still list, promote and disable accounts | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

@@ -16,7 +16,11 @@
       case 'gallery': APP.bindGallery(); break;
       case 'calendar': APP.bindCalendar(); break;
       case 'io': APP.bindIO && APP.bindIO(); break;
-      case 'admin': APP.loadAdminUsers && !APP.adminState.users && APP.loadAdminUsers().then(function () { if (APP.route === 'admin') APP.renderView(); }); break;
+      case 'admin':
+        if (APP.isAdmin && APP.isAdmin() && APP.loadAdminUsers && !APP.adminState.users) {
+          APP.loadAdminUsers().then(function () { if (APP.route === 'admin') APP.renderView(); });
+        }
+        break;
       default: break;
     }
   };

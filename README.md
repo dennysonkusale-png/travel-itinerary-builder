@@ -1,7 +1,7 @@
 # Travel Itinerary Builder
 
 [![CI](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml)
-![version](https://img.shields.io/badge/version-3.1.0-0f6fb8)
+![version](https://img.shields.io/badge/version-3.2.0-0f6fb8)
 ![node](https://img.shields.io/badge/node-%3E%3D18-339933)
 ![PWA](https://img.shields.io/badge/PWA-installable-5a0fc8)
 
@@ -169,9 +169,26 @@ Manual and automated checks that were run for the current release — including 
 ## Privacy and security
 
 - No analytics, no third-party trackers, no uploads. The only network calls are optional features: map tiles (OpenStreetMap), weather and geocoding (Open-Meteo), currency rates (Frankfurter/ECB), route distance (OSRM).
-- Local mode: data never leaves the browser. IndexedDB and localStorage are **not encrypted** — use an encrypted ZIP backup for passport scans.
-- Server mode: passwords are hashed, never returned by the API; trip files are per user; the API enforces ownership on every write.
 - Emails always go to the signed-in account's own address, so an export cannot be sent to a third party by mistake.
+
+**Who can see what**
+
+| | Member | Administrator |
+|---|---|---|
+| Their own trips, exports, backups | yes | yes |
+| Another member's trips | **no** | no — the API and the app only ever load your own records |
+| The account list (names, emails, activity) | **no** — the Admin dashboard shows “Administrators only” and never requests the list | yes |
+| Passwords | never, in any form | never — only a hash exists |
+
+How it is enforced:
+
+- **Per-user records.** Every trip carries `ownerId`. The app loads only records where `ownerId` matches the signed-in account; the server keeps one folder per account (`data/trips/<userId>/`) and derives the owner from the token, never from the request body.
+- **Admin-only endpoints.** `/api/admin/*` returns 403 for members. Role is not writable through `/api/auth/me`; only an administrator can change a role, and the first account is the only automatic administrator.
+- **No account list on the sign-in screen.** Each person types their own email. Previously the app offered a “choose an account” list, which showed everyone's name and email — that is gone.
+- **No account enumeration.** A wrong password and an unknown email return the same message, so the form cannot be used to discover who has an account.
+- **Clean sign-out.** Signing out clears trips, import previews, the active trip, last-export details, the sync queue and the session — nothing of the previous user is left in the next session.
+
+**The one caveat, stated plainly:** in *local mode* the data lives in the browser, so anyone who can open developer tools on that device can read the browser's own storage (including password *hashes*, never plaintext). Local accounts keep honest users apart; they are not a defence against someone with access to the device. Use **server mode** when that matters — there, records are separated on the server and a member's token can only reach their own data.
 
 ---
 
@@ -198,4 +215,4 @@ Manual and automated checks that were run for the current release — including 
 
 **Licence:** none has been chosen yet. Until one is added, the default copyright applies — add a `LICENSE` file (MIT and Apache-2.0 are common for projects like this) before distributing.
 
-Version 3.1.0 · schema 2 · December 2026
+Version 3.2.0 · schema 2 · December 2026

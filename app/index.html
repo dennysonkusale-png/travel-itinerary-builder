@@ -2350,7 +2350,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.1.0';
+  APP.version = '3.2.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -2540,7 +2540,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       id: U.uid('usr'),
       name: input.name.trim(),
       email: email,
-      role: users.length ? (input.role === 'admin' ? 'admin' : 'member') : 'admin',
+      role: users.length ? 'member' : 'admin',
       hash: pw.hash, salt: pw.salt, iterations: pw.iterations,
       hasPassword: !!input.password,
       defaultFormat: input.defaultFormat || 'pdf',
@@ -2556,12 +2556,15 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   APP.loginLocal = async function (email, password) {
     const users = await AuthDB.all();
     const user = users.find(function (u) { return u.email === normaliseEmail(email); });
-    if (!user) throw new Error('No account with that email on this device.');
+    // Same message for an unknown email and a wrong password, so the sign-in form
+    // cannot be used to discover who has an account on this device.
+    const invalid = 'Email or password is not correct.';
+    if (!user) throw new Error(invalid);
     if (user.disabled) throw new Error('This account has been disabled by the administrator.');
     if (user.hasPassword) {
-      if (!password) throw new Error('This account needs a password.');
+      if (!password) throw new Error(invalid);
       const check = await hashPassword(password, user.salt, user.iterations);
-      if (check.hash !== user.hash) throw new Error('That password is not correct.');
+      if (check.hash !== user.hash) throw new Error(invalid);
     }
     user.lastLoginAt = new Date().toISOString();
     await AuthDB.put(user);
@@ -2610,13 +2613,28 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   };
 
   APP.signOut = function () {
+    // nothing about the previous account may survive into the next session
     APP.adminState = { users: null, loading: false, error: '' };
     AUTH.user = null;
     API.token = '';
     sessionClear();
     APP.trips = [];
+    APP.allStoredTrips = [];
+    APP.importState = null;
+    APP.pendingExternalFile = null;
+    if (APP.ioState) {
+      APP.ioState.tripIds = [];
+      APP.ioState.dayIds = [];
+      APP.ioState.tab = 'export';
+      APP.ioState.formatPicked = false;
+    }
+    if (APP.destroyCharts) APP.destroyCharts();
     APP.prefs.activeTripId = null;
+    APP.prefs.lastExport = null;
+    APP.prefs.lastBackup = null;
     APP.savePrefs();
+    try { localStorage.removeItem('tib.sync.v3'); } catch (e) {}
+    try { sessionStorage.removeItem('tib.noServer'); } catch (e) {}
     location.hash = '';
     if (APP.resetAuthTab) APP.resetAuthTab();
     APP.showAuth();
@@ -10068,7 +10086,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   const APP = window.APP, U = APP.U, AUTH = APP.AUTH;
   APP.actions = APP.actions || {};
 
-  let tab = 'signin';          // signin | create | profiles
+  let tab = 'signin';          // signin | create
   let pendingEmail = '';
   let pendingName = '';
   let error = '';
@@ -10086,17 +10104,10 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     screen.innerHTML = renderScreen();
     const first = screen.querySelector('input');
     if (first) setTimeout(function () { first.focus(); }, 120);
-    // refresh the account list so disabled/renamed accounts show correctly
+    // keep a private count only (to label the first account as administrator); the
+    // list of accounts is never rendered — each person signs in with their own email.
     if (AUTH.mode === 'local') {
-      APP.localUsers().then(function (list) {
-        const changed = JSON.stringify((list || []).map(function (u) { return [u.id, u.name, u.disabled, u.hasPassword]; })) !==
-          JSON.stringify((APP.localUsersCache || []).map(function (u) { return [u.id, u.name, u.disabled, u.hasPassword]; }));
-        APP.localUsersCache = list;
-        if (changed && document.body.classList.contains('auth-locked')) {
-          const s2 = U.byId('auth-screen');
-          if (s2 && !s2.hidden) s2.innerHTML = renderScreen();
-        }
-      });
+      APP.localUsers().then(function (list) { APP.localUsersCache = list; });
     }
   };
 
@@ -10122,15 +10133,12 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       html += '<div class="banner danger" style="margin-bottom:12px">' + APP.ico('alert') + '<div>' + U.esc(error) + '</div></div>';
     }
 
-    const hasUsers = APP.localUsersCache && APP.localUsersCache.length;
     html += '<div class="tabs" style="width:100%;margin-bottom:14px">' +
       '<button type="button" data-act="auth-tab" data-tab="signin" class="' + (tab === 'signin' ? 'active' : '') + '">Sign in</button>' +
       '<button type="button" data-act="auth-tab" data-tab="create" class="' + (tab === 'create' ? 'active' : '') + '">Create account</button>' +
-      (AUTH.mode === 'local' && hasUsers ? '<button type="button" data-act="auth-tab" data-tab="profiles" class="' + (tab === 'profiles' ? 'active' : '') + '">Accounts here</button>' : '') +
       '</div>';
 
     if (tab === 'create') html += createForm();
-    else if (tab === 'profiles') html += profileList();
     else html += signInForm();
 
     html += '<p class="tiny muted" style="margin-top:14px">' +
@@ -10167,44 +10175,11 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       '</form>';
   }
 
-  function profileList() {
-    const users = APP.localUsersCache || [];
-    if (!users.length) return '<p class="small muted">No accounts on this device yet.</p>';
-    return '<div class="item-list">' + users.map(function (u) {
-      const initials = (u.name || '?').split(/\s+/).map(function (p) { return p.charAt(0); }).join('').slice(0, 2).toUpperCase();
-      return '<button type="button" class="item auth-profile" data-act="auth-profile" data-id="' + U.attr(u.id) + '">' +
-        '<span class="avatar" style="width:38px;height:38px">' + U.esc(initials) + '</span>' +
-        '<span class="body"><strong>' + U.esc(u.name) + '</strong>' +
-        '<span class="meta"><span>' + U.esc(u.email) + '</span>' +
-        (u.role === 'admin' ? '<span class="chip accent" style="font-size:.62rem">Admin</span>' : '') +
-        (u.hasPassword ? '<span class="chip" style="font-size:.62rem">' + APP.ico('check') + ' password</span>' : '<span class="chip warn" style="font-size:.62rem">no password</span>') +
-        (u.disabled ? '<span class="chip danger" style="font-size:.62rem">disabled</span>' : '') +
-        '</span></span></button>';
-    }).join('') + '</div>';
-  }
-
   /* ---------------------------------------------------------------- actions */
   APP.actions['auth-tab'] = function (el) {
     tab = el.dataset.tab;
     error = '';
     APP.showAuth();
-  };
-
-  APP.actions['auth-profile'] = async function (el) {
-    APP.localUsersCache = await APP.localUsers();
-    const user = (APP.localUsersCache || []).find(function (u) { return u.id === el.dataset.id; });
-    if (!user) { error = 'That account no longer exists.'; return APP.showAuth(); }
-    if (user.disabled) { error = 'That account has been disabled.'; return APP.showAuth(); }
-    if (!user.hasPassword) {
-      try { await APP.startSession(user); } catch (e) { error = e.message; APP.showAuth(); }
-      return;
-    }
-    pendingEmail = user.email;
-    tab = 'signin';
-    error = '';
-    APP.showAuth();
-    const pass = U.byId('su-pass');
-    if (pass) pass.focus();
   };
 
   APP.actions['user-menu'] = function () {
@@ -10845,7 +10820,11 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
       case 'gallery': APP.bindGallery(); break;
       case 'calendar': APP.bindCalendar(); break;
       case 'io': APP.bindIO && APP.bindIO(); break;
-      case 'admin': APP.loadAdminUsers && !APP.adminState.users && APP.loadAdminUsers().then(function () { if (APP.route === 'admin') APP.renderView(); }); break;
+      case 'admin':
+        if (APP.isAdmin && APP.isAdmin() && APP.loadAdminUsers && !APP.adminState.users) {
+          APP.loadAdminUsers().then(function () { if (APP.route === 'admin') APP.renderView(); });
+        }
+        break;
       default: break;
     }
   };

@@ -89,6 +89,18 @@ data/
 ```
 Writes are serialised and atomic (write to a temp file, then rename), so an interrupted request cannot corrupt a record.
 
+## Access rules
+
+| Endpoint group | Who can call it |
+|---|---|
+| `/api/health`, `/api/auth/register`, `/api/auth/login` | anyone |
+| `/api/auth/me`, `/api/trips*`, `/api/email` | the signed-in account, for its own records only |
+| `/api/admin/*` | administrators only (403 for members) |
+
+- Trip ownership comes from the token. `PUT /api/trips/:id` writes into the caller's own folder, so a member cannot overwrite another account's trip even by guessing its id.
+- `role` cannot be set through `PATCH /api/auth/me`; only an administrator can change a role through `/api/admin/users/:id`.
+- Login answers with one message for an unknown email and a wrong password, so the endpoint cannot be used to enumerate accounts.
+
 ## Security notes
 
 - Passwords: scrypt N=16384, r=8, p=1, 64-byte hash, 16-byte random salt, compared with `crypto.timingSafeEqual`.

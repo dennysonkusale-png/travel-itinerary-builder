@@ -6,7 +6,7 @@
   const APP = window.APP, U = APP.U, AUTH = APP.AUTH;
   APP.actions = APP.actions || {};
 
-  let tab = 'signin';          // signin | create | profiles
+  let tab = 'signin';          // signin | create
   let pendingEmail = '';
   let pendingName = '';
   let error = '';
@@ -24,17 +24,10 @@
     screen.innerHTML = renderScreen();
     const first = screen.querySelector('input');
     if (first) setTimeout(function () { first.focus(); }, 120);
-    // refresh the account list so disabled/renamed accounts show correctly
+    // keep a private count only (to label the first account as administrator); the
+    // list of accounts is never rendered — each person signs in with their own email.
     if (AUTH.mode === 'local') {
-      APP.localUsers().then(function (list) {
-        const changed = JSON.stringify((list || []).map(function (u) { return [u.id, u.name, u.disabled, u.hasPassword]; })) !==
-          JSON.stringify((APP.localUsersCache || []).map(function (u) { return [u.id, u.name, u.disabled, u.hasPassword]; }));
-        APP.localUsersCache = list;
-        if (changed && document.body.classList.contains('auth-locked')) {
-          const s2 = U.byId('auth-screen');
-          if (s2 && !s2.hidden) s2.innerHTML = renderScreen();
-        }
-      });
+      APP.localUsers().then(function (list) { APP.localUsersCache = list; });
     }
   };
 
@@ -60,15 +53,12 @@
       html += '<div class="banner danger" style="margin-bottom:12px">' + APP.ico('alert') + '<div>' + U.esc(error) + '</div></div>';
     }
 
-    const hasUsers = APP.localUsersCache && APP.localUsersCache.length;
     html += '<div class="tabs" style="width:100%;margin-bottom:14px">' +
       '<button type="button" data-act="auth-tab" data-tab="signin" class="' + (tab === 'signin' ? 'active' : '') + '">Sign in</button>' +
       '<button type="button" data-act="auth-tab" data-tab="create" class="' + (tab === 'create' ? 'active' : '') + '">Create account</button>' +
-      (AUTH.mode === 'local' && hasUsers ? '<button type="button" data-act="auth-tab" data-tab="profiles" class="' + (tab === 'profiles' ? 'active' : '') + '">Accounts here</button>' : '') +
       '</div>';
 
     if (tab === 'create') html += createForm();
-    else if (tab === 'profiles') html += profileList();
     else html += signInForm();
 
     html += '<p class="tiny muted" style="margin-top:14px">' +
@@ -105,44 +95,11 @@
       '</form>';
   }
 
-  function profileList() {
-    const users = APP.localUsersCache || [];
-    if (!users.length) return '<p class="small muted">No accounts on this device yet.</p>';
-    return '<div class="item-list">' + users.map(function (u) {
-      const initials = (u.name || '?').split(/\s+/).map(function (p) { return p.charAt(0); }).join('').slice(0, 2).toUpperCase();
-      return '<button type="button" class="item auth-profile" data-act="auth-profile" data-id="' + U.attr(u.id) + '">' +
-        '<span class="avatar" style="width:38px;height:38px">' + U.esc(initials) + '</span>' +
-        '<span class="body"><strong>' + U.esc(u.name) + '</strong>' +
-        '<span class="meta"><span>' + U.esc(u.email) + '</span>' +
-        (u.role === 'admin' ? '<span class="chip accent" style="font-size:.62rem">Admin</span>' : '') +
-        (u.hasPassword ? '<span class="chip" style="font-size:.62rem">' + APP.ico('check') + ' password</span>' : '<span class="chip warn" style="font-size:.62rem">no password</span>') +
-        (u.disabled ? '<span class="chip danger" style="font-size:.62rem">disabled</span>' : '') +
-        '</span></span></button>';
-    }).join('') + '</div>';
-  }
-
   /* ---------------------------------------------------------------- actions */
   APP.actions['auth-tab'] = function (el) {
     tab = el.dataset.tab;
     error = '';
     APP.showAuth();
-  };
-
-  APP.actions['auth-profile'] = async function (el) {
-    APP.localUsersCache = await APP.localUsers();
-    const user = (APP.localUsersCache || []).find(function (u) { return u.id === el.dataset.id; });
-    if (!user) { error = 'That account no longer exists.'; return APP.showAuth(); }
-    if (user.disabled) { error = 'That account has been disabled.'; return APP.showAuth(); }
-    if (!user.hasPassword) {
-      try { await APP.startSession(user); } catch (e) { error = e.message; APP.showAuth(); }
-      return;
-    }
-    pendingEmail = user.email;
-    tab = 'signin';
-    error = '';
-    APP.showAuth();
-    const pass = U.byId('su-pass');
-    if (pass) pass.focus();
   };
 
   APP.actions['user-menu'] = function () {
