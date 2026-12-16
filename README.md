@@ -1,5 +1,10 @@
 # Travel Itinerary Builder
 
+[![CI](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml)
+![version](https://img.shields.io/badge/version-3.0.0-0f6fb8)
+![node](https://img.shields.io/badge/node-%3E%3D18-339933)
+![PWA](https://img.shields.io/badge/PWA-installable-5a0fc8)
+
 **Plan Smart. Travel Better.** — a travel planner where people sign in, build a day-by-day itinerary, track the budget, and export the trip in the format they need (PDF, Word, PowerPoint, Excel, CSV, JSON, XML, YAML, calendar, or an encrypted ZIP backup).
 
 Runs offline-first in the browser as an installable PWA, with an optional zero-dependency Node server for real accounts, cross-device sync and emailing exports.
