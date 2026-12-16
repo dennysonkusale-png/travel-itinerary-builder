@@ -1,0 +1,15 @@
+{
+  "name": "travel-itinerary-builder-server",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Accounts, sync and email API for Travel Itinerary Builder. No required dependencies.",
+  "main": "server.js",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "start:config": "node server.js --config config.json"
+  },
+  "optionalDependencies": {
+    "nodemailer": "^6.9.0"
+  }
+}

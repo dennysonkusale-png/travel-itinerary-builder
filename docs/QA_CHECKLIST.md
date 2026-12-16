@@ -1,0 +1,66 @@
+# QA — v3.0 (accounts edition)
+
+## Automated checks run for this build
+
+### Local accounts (app opened from `file://`, headless Chromium)
+| # | Check | Result |
+|---|---|---|
+| 1 | Boot shows the sign-in screen, mode badge reads “Local accounts on this device” | Pass |
+| 2 | First account created becomes administrator; password stored as a PBKDF2 hash (no plaintext) | Pass |
+| 3 | Trip created while signed in is tagged with the owner | Pass |
+| 4 | Second account (no password) sees none of the first account's trips | Pass |
+| 5 | “Accounts here” list signs a passwordless profile in directly | Pass |
+| 6 | Wrong password rejected with a clear message; the typed email is kept | Pass |
+| 7 | Correct password signs in and restores that user's trips | Pass |
+| 8 | Admin dashboard lists both accounts with trip/activity counts | Pass |
+| 9 | Disabling a member blocks sign-in (“This account has been disabled”); re-enabling restores it | Pass |
+| 10 | Pre-existing (ownerless) trips trigger a claim prompt on admin sign-in and are adopted | Pass |
+| 11 | Export Centre preselects the account's saved default format (XLSX) | Pass |
+| 12 | Without a server, “email me a copy” downloads the file and opens a mail draft (no silent failure) | Pass |
+| 13 | Manual renders all 13 sections incl. the admin section | Pass |
+| 14 | 390 px viewport: no horizontal overflow on the manual or sign-in screen | Pass |
+
+### Server accounts (real Node server + app served from it)
+| # | Check | Result |
+|---|---|---|
+| 15 | `GET /api/health` identifies the app; the client auto-switches to “server accounts” | Pass |
+| 16 | Register via the UI creates an admin; the badge shows the host | Pass |
+| 17 | Trip created in the UI is pushed to the server (`GET /api/trips` returns it) | Pass |
+| 18 | Second registration is a member, sees no trips, has no Admin nav item, and `/admin` refuses | Pass |
+| 19 | Signing back in as the admin restores the trip; admin table lists both accounts | Pass |
+| 20 | `PATCH /api/auth/me` saves default format + email-on-export; Export Centre preselects it | Pass |
+| 21 | “Email me a copy” reaches `POST /api/email` and writes a valid `.eml` to `data/outbox/` | Pass |
+| 22 | Wrong password → 401; invalid/forged token → 401; member calling admin API → 403 | Pass |
+| 23 | Rate limiting and body-size limits active on auth and write routes | Pass (code path) |
+| 24 | Static hosting of `app/` + SPA fallback; unknown API route → 404 | Pass |
+| 25 | Manual renders in server mode with 13 sections | Pass |
+
+### Regression of the v2 feature set
+| # | Check | Result |
+|---|---|---|
+| 26 | All 11 export formats still generate (PDF, HTML, DOCX, PPTX, XLSX, CSV, JSON, XML, YAML, ICS, ZIP) | Pass |
+| 27 | JSON/XML/CSV/XLSX/ICS/ZIP imports still rebuild trips (19 activities for the sample) | Pass |
+| 28 | Encrypted ZIP backup: refused without password, rejected when wrong, restored when correct | Pass |
+| 29 | Tampered package refused on checksum mismatch | Pass |
+| 30 | Service worker registers, app reloads offline with data intact | Pass |
+| 31 | No console errors on any of the 18 routes | Pass |
+
+## Check by hand (cannot be verified from a Linux container)
+
+1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.
+2. **SMTP** — configure a real mailbox, export with “email me a copy”, and confirm the attachment arrives (check spam).
+3. **Phone install** — Android Chrome and iOS Safari: install the PWA from the server URL, sign in, create a trip, export, and use the share sheet to mail it.
+4. **Office** — open exported `.docx`, `.xlsx`, `.pptx` in Microsoft Office and LibreOffice.
+5. **Calendar** — import the `.ics` into Google Calendar and check the times land on the right days.
+6. **Password reset** — as admin, reset a local password, then sign in with it.
+7. **Large trips** — a trip with a 5 MB photo and a 4 MB PDF: save, sync to the server, restore from a backup.
+8. **Screen reader** — VoiceOver/NVDA through sign-in → dashboard → itinerary → export dialog.
+9. **Rate limits** — ten wrong passwords in a row, then confirm the “too many attempts” message appears.
+
+## Known gaps (documented, not defects)
+
+- Native mobile/desktop builds are not part of this package.
+- No self-service “forgot password” by email; an administrator resets local passwords, and server passwords can be set from the Admin dashboard.
+- Sync is per-trip last-write-wins; there is no field-level merge or live collaboration.
+- Local accounts are not a security boundary against someone with access to the browser profile.
+- Reminders only fire while a tab is open.

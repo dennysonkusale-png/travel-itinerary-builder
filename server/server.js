@@ -1,0 +1,608 @@
+#!/usr/bin/env node
+/**
+ * Travel Itinerary Builder — accounts & sync server
+ * Zero dependencies. Node 18+ (uses node:crypto, node:fs/promises, fetch-free).
+ *
+ *   node server.js                 # http://localhost:8080
+ *   PORT=9000 node server.js
+ *   node server.js --config config.json
+ *
+ * Serves the app from ./app (or config.appDir) and the API under /api.
+ * Data lives in ./data: users.json, trips/<userId>/<tripId>.json, outbox/
+ */
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { URL } = require('node:url');
+
+/* ------------------------------------------------------------------ config */
+const ROOT = __dirname;
+function loadConfig() {
+  const args = process.argv.slice(2);
+  const cfgIdx = args.indexOf('--config');
+  const file = cfgIdx >= 0 ? args[cfgIdx + 1] : path.join(ROOT, 'config.json');
+  let cfg = {};
+  try { cfg = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { cfg = {}; }
+  const cliPort = args.indexOf('--port') >= 0 ? Number(args[args.indexOf('--port') + 1]) : 0;
+  const cliHost = args.indexOf('--host') >= 0 ? args[args.indexOf('--host') + 1] : '';
+  return {
+    // precedence: command line > config.json > environment > default
+    port: cliPort || (cfg.port != null ? Number(cfg.port) : Number(process.env.PORT || 8080)),
+    host: cliHost || cfg.host || process.env.HOST || '0.0.0.0',
+    dataDir: path.resolve(ROOT, process.env.DATA_DIR || cfg.dataDir || 'data'),
+    appDir: path.resolve(ROOT, process.env.APP_DIR || cfg.appDir || 'app'),
+    allowedOrigins: cfg.allowedOrigins || [],
+    adminEmail: (process.env.ADMIN_EMAIL || cfg.adminEmail || '').toLowerCase(),
+    tokenDays: Number(cfg.tokenDays || 7),
+    maxBodyMB: Number(cfg.maxBodyMB || 40),
+    smtp: cfg.smtp || null
+  };
+}
+const CONFIG = loadConfig();
+const DATA = CONFIG.dataDir;
+const USERS_FILE = path.join(DATA, 'users.json');
+const TRIPS_DIR = path.join(DATA, 'trips');
+const OUTBOX = path.join(DATA, 'outbox');
+const SECRET_FILE = path.join(DATA, 'secret.key');
+
+/* ------------------------------------------------------------------ helpers */
+const nowISO = () => new Date().toISOString();
+const uid = (p) => p + '_' + crypto.randomBytes(9).toString('base64url');
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a));
+  const bb = Buffer.from(String(b));
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+/* serialise all writes so two requests cannot clobber a file */
+let writeChain = Promise.resolve();
+function withLock(fn) {
+  const run = writeChain.then(fn, fn);
+  writeChain = run.catch(() => {});
+  return run;
+}
+
+async function ensureDirs() {
+  await fsp.mkdir(DATA, { recursive: true });
+  await fsp.mkdir(TRIPS_DIR, { recursive: true });
+  await fsp.mkdir(OUTBOX, { recursive: true });
+  try { await fsp.access(USERS_FILE); } catch (e) { await fsp.writeFile(USERS_FILE, '[]\n'); }
+  try { await fsp.access(SECRET_FILE); } catch (e) {
+    await fsp.writeFile(SECRET_FILE, crypto.randomBytes(48).toString('hex'), { mode: 0o600 });
+    log('generated a new token secret at', SECRET_FILE);
+  }
+}
+
+async function readJSON(file, fallback) {
+  try {
+    const raw = await fsp.readFile(file, 'utf8');
+    return raw.trim() ? JSON.parse(raw) : fallback;
+  } catch (e) {
+    if (e.code === 'ENOENT') return fallback;
+    throw e;
+  }
+}
+
+async function writeJSONAtomic(file, value) {
+  const tmp = file + '.tmp-' + process.pid + '-' + Date.now();
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(tmp, JSON.stringify(value, null, 1));
+  await fsp.rename(tmp, file);
+}
+
+/* -------------------------------------------------------------------- users */
+async function readUsers() { return readJSON(USERS_FILE, []); }
+async function writeUsers(users) { return writeJSONAtomic(USERS_FILE, users); }
+
+function scryptHash(password, saltHex) {
+  const salt = saltHex ? Buffer.from(saltHex, 'hex') : crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
+  return { hash: hash.toString('hex'), salt: salt.toString('hex') };
+}
+
+function publicUser(u) {
+  return {
+    id: u.id, name: u.name, email: u.email, role: u.role,
+    defaultFormat: u.defaultFormat || 'pdf', emailOnExport: !!u.emailOnExport,
+    createdAt: u.createdAt, lastLoginAt: u.lastLoginAt, disabled: !!u.disabled
+  };
+}
+
+/* -------------------------------------------------------------------- tokens */
+let SECRET = '';
+async function loadSecret() { SECRET = (await fsp.readFile(SECRET_FILE, 'utf8')).trim(); }
+
+function signToken(user) {
+  const payload = {
+    uid: user.id, role: user.role,
+    iat: Date.now(),
+    exp: Date.now() + CONFIG.tokenDays * 86400000
+  };
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+  return body + '.' + sig;
+}
+
+function verifyToken(token) {
+  if (!token || token.indexOf('.') < 0) return null;
+  const [body, sig] = token.split('.');
+  const expect = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+  if (!safeEqual(sig, expect)) return null;
+  let payload;
+  try { payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch (e) { return null; }
+  if (!payload.exp || payload.exp < Date.now()) return null;
+  return payload;
+}
+
+/* ---------------------------------------------------------------- http utils */
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
+  '.pdf': 'application/pdf', '.zip': 'application/zip', '.woff2': 'font/woff2'
+};
+
+function send(res, status, body, headers) {
+  const h = Object.assign({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'Cache-Control': 'no-store'
+  }, headers || {});
+  res.writeHead(status, h);
+  res.end(body);
+}
+function sendJSON(res, status, obj, headers) {
+  const body = JSON.stringify(obj);
+  send(res, status, body, Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, headers || {}));
+}
+
+function readBody(req, limitBytes) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let overflow = false;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limitBytes) {
+        // keep draining so the client receives a clean 413 instead of a reset socket,
+        // but give up entirely if it is wildly over the limit
+        overflow = true;
+        chunks.length = 0;
+        if (size > limitBytes * 3) req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (overflow) {
+        return reject(Object.assign(new Error('That request is too large. The server limit is ' +
+          Math.round(limitBytes / 1e6) + ' MB per request — reduce photo sizes or export a backup instead.'),
+          { status: 413 }));
+      }
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) return resolve({});
+      try { resolve(JSON.parse(raw)); } catch (e) {
+        reject(Object.assign(new Error('Body must be valid JSON'), { status: 400 }));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function cors(req, res) {
+  const origin = req.headers.origin;
+  if (!origin) return;
+  const allowed = CONFIG.allowedOrigins.length
+    ? CONFIG.allowedOrigins.indexOf(origin) !== -1
+    : origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host;
+  if (allowed) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+}
+
+/* rate limiting for auth endpoints */
+const attempts = new Map();
+function rateLimit(key, max, windowMs) {
+  const now = Date.now();
+  const rec = attempts.get(key) || { count: 0, reset: now + windowMs };
+  if (now > rec.reset) { rec.count = 0; rec.reset = now + windowMs; }
+  rec.count++;
+  attempts.set(key, rec);
+  return rec.count <= max;
+}
+
+/* ------------------------------------------------------------------ storage */
+function tripFile(userId, tripId) {
+  const safe = String(tripId).replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safe) throw Object.assign(new Error('Invalid trip id'), { status: 400 });
+  return path.join(TRIPS_DIR, userId, safe + '.json');
+}
+
+async function listTrips(userId) {
+  const dir = path.join(TRIPS_DIR, userId);
+  let names = [];
+  try { names = await fsp.readdir(dir); } catch (e) { return []; }
+  const out = [];
+  for (const n of names) {
+    if (!n.endsWith('.json')) continue;
+    try { out.push(JSON.parse(await fsp.readFile(path.join(dir, n), 'utf8'))); } catch (e) { /* skip broken file */ }
+  }
+  return out.sort((a, b) => ((a.departDate || '') < (b.departDate || '') ? 1 : -1));
+}
+
+async function tripStats(userId) {
+  const trips = await listTrips(userId);
+  const activities = trips.reduce((s, t) =>
+    s + ((t.days || []).reduce((a, d) => a + ((d.activities || []).length), 0)), 0);
+  return { tripCount: trips.length, activityCount: activities, bytes: JSON.stringify(trips).length };
+}
+
+/* -------------------------------------------------------------------- email */
+function buildEml({ to, from, subject, text, filename, contentType, base64 }) {
+  const boundary = 'tib-' + crypto.randomBytes(8).toString('hex');
+  const lines = [
+    'From: ' + from,
+    'To: ' + to,
+    'Subject: ' + subject,
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="' + boundary + '"',
+    'Date: ' + new Date().toUTCString(),
+    '',
+    '--' + boundary,
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: 8bit',
+    '',
+    text || '',
+    '',
+    '--' + boundary,
+    'Content-Type: ' + (contentType || 'application/octet-stream') + '; name="' + filename + '"',
+    'Content-Disposition: attachment; filename="' + filename + '"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    (base64.match(/.{1,76}/g) || []).join('\r\n'),
+    '',
+    '--' + boundary + '--',
+    ''
+  ];
+  return lines.join('\r\n');
+}
+
+async function sendMail(msg) {
+  const eml = buildEml(msg);
+  // 1. real SMTP when configured and nodemailer is installed (optional dependency)
+  if (CONFIG.smtp && CONFIG.smtp.host) {
+    try {
+      const nodemailer = require('nodemailer');
+      const transport = nodemailer.createTransport({
+        host: CONFIG.smtp.host,
+        port: CONFIG.smtp.port || 587,
+        secure: !!CONFIG.smtp.secure,
+        auth: CONFIG.smtp.user ? { user: CONFIG.smtp.user, pass: CONFIG.smtp.pass } : undefined
+      });
+      await transport.sendMail({
+        from: CONFIG.smtp.from || CONFIG.smtp.user,
+        to: msg.to,
+        subject: msg.subject,
+        text: msg.text,
+        attachments: [{ filename: msg.filename, content: Buffer.from(msg.base64, 'base64'), contentType: msg.contentType }]
+      });
+      return { sent: true, via: 'smtp' };
+    } catch (e) {
+      log('SMTP send failed:', e.message);
+    }
+  }
+  // 2. outbox file so nothing is lost when SMTP is not configured
+  const name = 'mail-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex') + '.eml';
+  const file = path.join(OUTBOX, name);
+  await fsp.writeFile(file, eml);
+  log('email queued in outbox:', name, '→', msg.to);
+  return { queued: true, via: 'outbox', outbox: path.relative(DATA, file) };
+}
+
+/* ---------------------------------------------------------------------- API */
+async function handleApi(req, res, url) {
+  const method = req.method.toUpperCase();
+  const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
+  const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  const payload = token ? verifyToken(token) : null;
+  const users = await readUsers();
+  const current = payload ? users.find((u) => u.id === payload.uid) : null;
+
+  const requireAuth = () => {
+    if (!current) throw Object.assign(new Error('Sign in first'), { status: 401 });
+    if (current.disabled) throw Object.assign(new Error('This account is disabled'), { status: 403 });
+    return current;
+  };
+  const requireAdmin = () => {
+    const u = requireAuth();
+    if (u.role !== 'admin') throw Object.assign(new Error('Administrators only'), { status: 403 });
+    return u;
+  };
+
+  /* health */
+  if (parts[0] === 'health' && method === 'GET') {
+    return sendJSON(res, 200, {
+      app: 'travel-itinerary-builder',
+      version: '3.0.0',
+      schema: 2,
+      host: req.headers.host,
+      users: users.length,
+      features: { email: !!(CONFIG.smtp && CONFIG.smtp.host), outbox: true, sync: true },
+      time: nowISO()
+    });
+  }
+
+  /* register */
+  if (parts[0] === 'auth' && parts[1] === 'register' && method === 'POST') {
+    if (!rateLimit('reg:' + ip, 10, 10 * 60 * 1000)) {
+      return sendJSON(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+    }
+    const body = await readBody(req, 1e6);
+    const name = String(body.name || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!name) return sendJSON(res, 400, { error: 'Enter your name.' });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return sendJSON(res, 400, { error: 'Enter a valid email address.' });
+    if (password && password.length < 8) return sendJSON(res, 400, { error: 'Use at least 8 characters for the password.' });
+    if (users.some((u) => u.email === email)) return sendJSON(res, 409, { error: 'An account with that email already exists.' });
+    const pw = password ? scryptHash(password) : null;
+    const user = {
+      id: uid('usr'),
+      name,
+      email,
+      role: users.length === 0 || email === CONFIG.adminEmail ? 'admin' : 'member',
+      hash: pw ? pw.hash : '', salt: pw ? pw.salt : '',
+      hasPassword: !!password,
+      defaultFormat: body.defaultFormat || 'pdf',
+      emailOnExport: !!body.emailOnExport,
+      createdAt: nowISO(),
+      lastLoginAt: nowISO(),
+      disabled: false
+    };
+    await withLock(async () => {
+      const fresh = await readUsers();
+      fresh.push(user);
+      await writeUsers(fresh);
+    });
+    log('registered', email, user.role);
+    return sendJSON(res, 201, { user: publicUser(user), token: signToken(user) });
+  }
+
+  /* login */
+  if (parts[0] === 'auth' && parts[1] === 'login' && method === 'POST') {
+    if (!rateLimit('login:' + ip, 25, 10 * 60 * 1000)) {
+      return sendJSON(res, 429, { error: 'Too many sign-in attempts. Try again in a few minutes.' });
+    }
+    const body = await readBody(req, 1e6);
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    const user = users.find((u) => u.email === email);
+    if (!user) return sendJSON(res, 401, { error: 'No account with that email.' });
+    if (user.disabled) return sendJSON(res, 403, { error: 'This account has been disabled by the administrator.' });
+    if (user.hasPassword) {
+      if (!password) return sendJSON(res, 401, { error: 'This account needs a password.' });
+      const check = scryptHash(password, user.salt);
+      if (!safeEqual(check.hash, user.hash)) return sendJSON(res, 401, { error: 'That password is not correct.' });
+    }
+    user.lastLoginAt = nowISO();
+    await withLock(async () => {
+      const fresh = await readUsers();
+      const i = fresh.findIndex((u) => u.id === user.id);
+      if (i >= 0) { fresh[i].lastLoginAt = user.lastLoginAt; await writeUsers(fresh); }
+    });
+    log('login', email);
+    return sendJSON(res, 200, { user: publicUser(user), token: signToken(user) });
+  }
+
+  /* me */
+  if (parts[0] === 'auth' && parts[1] === 'me' && method === 'GET') {
+    const u = requireAuth();
+    return sendJSON(res, 200, { user: publicUser(u) });
+  }
+  if (parts[0] === 'auth' && parts[1] === 'me' && method === 'PATCH') {
+    const u = requireAuth();
+    const body = await readBody(req, 1e6);
+    const email = body.email ? String(body.email).trim().toLowerCase() : u.email;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return sendJSON(res, 400, { error: 'Enter a valid email address.' });
+    if (users.some((x) => x.id !== u.id && x.email === email)) return sendJSON(res, 409, { error: 'That email is already used by another account.' });
+    if (body.password && String(body.password).length < 8) return sendJSON(res, 400, { error: 'Use at least 8 characters for the password.' });
+    await withLock(async () => {
+      const fresh = await readUsers();
+      const target = fresh.find((x) => x.id === u.id);
+      if (!target) throw Object.assign(new Error('Account not found'), { status: 404 });
+      target.name = body.name ? String(body.name).trim() : target.name;
+      target.email = email;
+      if (body.defaultFormat) target.defaultFormat = String(body.defaultFormat);
+      if (body.emailOnExport != null) target.emailOnExport = !!body.emailOnExport;
+      if (body.password) {
+        const pw = scryptHash(String(body.password));
+        target.hash = pw.hash; target.salt = pw.salt; target.hasPassword = true;
+      }
+      await writeUsers(fresh);
+      Object.assign(u, target);
+    });
+    return sendJSON(res, 200, { user: publicUser(u) });
+  }
+
+  /* trips */
+  if (parts[0] === 'trips' && parts.length === 1 && method === 'GET') {
+    const u = requireAuth();
+    return sendJSON(res, 200, { trips: await listTrips(u.id) });
+  }
+  if (parts[0] === 'trips' && parts.length === 2) {
+    const u = requireAuth();
+    const id = parts[1];
+    if (method === 'PUT') {
+      const body = await readBody(req, CONFIG.maxBodyMB * 1e6);
+      const trip = body.trip;
+      if (!trip || typeof trip !== 'object' || !trip.id) return sendJSON(res, 400, { error: 'A trip object with an id is required.' });
+      if (String(trip.id) !== String(id)) return sendJSON(res, 400, { error: 'Trip id mismatch.' });
+      trip.ownerId = u.id;
+      trip.updatedAt = trip.updatedAt || nowISO();
+      await withLock(() => writeJSONAtomic(tripFile(u.id, id), trip));
+      return sendJSON(res, 200, { ok: true, id: id, updatedAt: trip.updatedAt });
+    }
+    if (method === 'DELETE') {
+      try { await fsp.unlink(tripFile(u.id, id)); } catch (e) { /* already gone */ }
+      return sendJSON(res, 200, { ok: true });
+    }
+  }
+
+  /* admin */
+  if (parts[0] === 'admin' && parts[1] === 'users') {
+    requireAdmin();
+    if (parts.length === 2 && method === 'GET') {
+      const list = [];
+      for (const u of users) {
+        const stats = await tripStats(u.id);
+        list.push(Object.assign(publicUser(u), stats));
+      }
+      return sendJSON(res, 200, { users: list });
+    }
+    if (parts.length === 3 && method === 'PATCH') {
+      const id = parts[2];
+      const body = await readBody(req, 1e6);
+      let updated = null;
+      await withLock(async () => {
+        const fresh = await readUsers();
+        const target = fresh.find((x) => x.id === id);
+        if (!target) throw Object.assign(new Error('Account not found'), { status: 404 });
+        if (body.role === 'admin' || body.role === 'member') target.role = body.role;
+        if (body.disabled != null) target.disabled = !!body.disabled;
+        if (body.password) {
+          if (String(body.password).length < 8) throw Object.assign(new Error('Use at least 8 characters for the password.'), { status: 400 });
+          const pw = scryptHash(String(body.password));
+          target.hash = pw.hash; target.salt = pw.salt; target.hasPassword = true;
+        }
+        await writeUsers(fresh);
+        updated = target;
+      });
+      return sendJSON(res, 200, { user: publicUser(updated) });
+    }
+    if (parts.length === 3 && method === 'DELETE') {
+      const id = parts[2];
+      const admin = requireAdmin();
+      if (id === admin.id) return sendJSON(res, 400, { error: 'You cannot delete your own account here.' });
+      await withLock(async () => {
+        const fresh = (await readUsers()).filter((x) => x.id !== id);
+        await writeUsers(fresh);
+      });
+      await fsp.rm(path.join(TRIPS_DIR, id), { recursive: true, force: true });
+      return sendJSON(res, 200, { ok: true });
+    }
+  }
+
+  if (parts[0] === 'admin' && parts[1] === 'export' && method === 'GET') {
+    requireAdmin();
+    const accounts = [];
+    for (const u of users) {
+      accounts.push(Object.assign(publicUser(u), { trips: await listTrips(u.id) }));
+    }
+    return sendJSON(res, 200, {
+      app: 'Travel Itinerary Builder', app_version: '3.0.0', schema_version: 2,
+      exported_at: nowISO(), accounts
+    });
+  }
+
+  /* email */
+  if (parts[0] === 'email' && method === 'POST') {
+    const u = requireAuth();
+    const body = await readBody(req, CONFIG.maxBodyMB * 1e6);
+    const to = String(body.to || u.email).trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return sendJSON(res, 400, { error: 'A valid recipient address is required.' });
+    if (!body.base64 || !body.filename) return sendJSON(res, 400, { error: 'An attachment is required.' });
+    const res2 = await sendMail({
+      to,
+      from: (CONFIG.smtp && CONFIG.smtp.from) || 'no-reply@travel-itinerary-builder.local',
+      subject: body.subject || 'Your travel itinerary',
+      text: body.text || '',
+      filename: String(body.filename).replace(/[^\w.\-]+/g, '_'),
+      contentType: body.contentType || 'application/octet-stream',
+      base64: String(body.base64)
+    });
+    log('email', to, res2.via);
+    return sendJSON(res, 200, res2);
+  }
+
+  return sendJSON(res, 404, { error: 'Unknown API route' });
+}
+
+/* ------------------------------------------------------------------- static */
+async function serveStatic(req, res, url) {
+  let rel = decodeURIComponent(url.pathname);
+  if (rel === '/' || rel === '') rel = '/index.html';
+  const filePath = path.normalize(path.join(CONFIG.appDir, rel));
+  if (!filePath.startsWith(CONFIG.appDir)) return send(res, 403, 'Forbidden');
+  let stat = null;
+  try { stat = await fsp.stat(filePath); } catch (e) { stat = null; }
+  if (!stat || stat.isDirectory()) {
+    // SPA fallback for hash routes / deep links
+    const index = path.join(CONFIG.appDir, 'index.html');
+    try {
+      const body = await fsp.readFile(index);
+      return send(res, 200, body, { 'Content-Type': MIME['.html'] });
+    } catch (e) {
+      return send(res, 404, 'Not found — is the app in ' + CONFIG.appDir + '?');
+    }
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
+  if (ext === '.html' || ext === '.webmanifest' || ext === 'sw.js') headers['Cache-Control'] = 'no-cache';
+  else headers['Cache-Control'] = 'public, max-age=86400';
+  if (ext === '.js' && path.basename(filePath) === 'sw.js') headers['Service-Worker-Allowed'] = '/';
+  const body = await fsp.readFile(filePath);
+  send(res, 200, body, headers);
+}
+
+/* --------------------------------------------------------------------- main */
+const server = http.createServer(async (req, res) => {
+  cors(req, res);
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+  const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+  try {
+    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+      await handleApi(req, res, url);
+    } else {
+      await serveStatic(req, res, url);
+    }
+  } catch (e) {
+    const status = e.status || 500;
+    if (status >= 500) log('ERROR', req.method, url.pathname, e.stack || e.message);
+    if (!res.headersSent) sendJSON(res, status, { error: e.message || 'Server error' });
+    else res.end();
+  }
+});
+
+(async () => {
+  await ensureDirs();
+  await loadSecret();
+  server.listen(CONFIG.port, CONFIG.host, () => {
+    log('Travel Itinerary Builder server v3.0.0');
+    log('  listening on ' + CONFIG.host + ':' + CONFIG.port);
+    log('  app:    http://localhost:' + CONFIG.port + '/');
+    log('  api:    http://localhost:' + CONFIG.port + '/api/health');
+    log('  data:   ' + DATA);
+    log('  app dir:' + CONFIG.appDir);
+    log('  email:  ' + (CONFIG.smtp && CONFIG.smtp.host ? 'SMTP ' + CONFIG.smtp.host : 'outbox (no SMTP configured)'));
+  });
+})();
+
+process.on('SIGINT', () => { log('shutting down'); server.close(() => process.exit(0)); });
+process.on('SIGTERM', () => { log('shutting down'); server.close(() => process.exit(0)); });

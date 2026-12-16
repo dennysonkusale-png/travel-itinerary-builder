@@ -1,0 +1,17 @@
+# dependencies
+node_modules/
+
+# server runtime data (accounts, trips, outbox, token secret)
+server/data/
+server/config.json
+*.log
+
+# python
+__pycache__/
+*.pyc
+
+# editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

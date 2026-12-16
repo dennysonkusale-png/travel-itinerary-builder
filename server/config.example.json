@@ -1,0 +1,18 @@
+{
+  "port": 8080,
+  "host": "0.0.0.0",
+  "dataDir": "data",
+  "appDir": "../app",
+  "adminEmail": "",
+  "tokenDays": 7,
+  "maxBodyMB": 40,
+  "allowedOrigins": [],
+  "smtp": {
+    "host": "",
+    "port": 587,
+    "secure": false,
+    "user": "",
+    "pass": "",
+    "from": "Travel Planner <no-reply@example.com>"
+  }
+}

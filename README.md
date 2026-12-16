@@ -1,0 +1,170 @@
+# Travel Itinerary Builder
+
+**Plan Smart. Travel Better.** — a travel planner where people sign in, build a day-by-day itinerary, track the budget, and export the trip in the format they need (PDF, Word, PowerPoint, Excel, CSV, JSON, XML, YAML, calendar, or an encrypted ZIP backup).
+
+Runs offline-first in the browser as an installable PWA, with an optional zero-dependency Node server for real accounts, cross-device sync and emailing exports.
+
+![Dashboard](docs/screenshots/dashboard.jpg)
+
+---
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Run it](#run-it)
+- [Accounts and roles](#accounts-and-roles)
+- [Export formats](#export-formats)
+- [Repository layout](#repository-layout)
+- [Build from source](#build-from-source)
+- [Tests and CI](#tests-and-ci)
+- [Privacy and security](#privacy-and-security)
+- [Limitations](#limitations)
+- [Documentation](#documentation)
+
+---
+
+## What it does
+
+| Area | Highlights |
+|---|---|
+| **Itinerary** | One dated timeline per day, exact start/end times, drag to reorder, move between days, done/favourite flags, route distance, weather |
+| **Trips** | Create, edit, duplicate, archive, favourite, save as template; auto-generated days for the date range; per-trip palette |
+| **Planners** | Travellers and contributions · transport (flights, trains, buses, ferries) · accommodation · food with reservations and dietary notes · shopping · packing with templates · documents · photo gallery · notes and reminders |
+| **Money** | Budget vs actual, emergency fund, category doughnut and daily bars, who-paid-what splitting, currency converter with the rate date |
+| **Views** | Dashboard with stats and countdowns, month/week/day calendar, map with route line, yearly travel statistics |
+| **Import / Export Centre** | Choose scope (all trips / selected trips / one trip / selected days) and modules, then export as a report or as data; imports with preview and duplicate handling |
+| **Accounts** | Sign-in, per-user trips, administrator dashboard, in-app user manual, per-user default export format, email-an-export |
+| **Look and feel** | Light/dark/system, 13 palettes plus custom colours, saved themes, fonts, background photo, text size |
+
+<p align="center">
+  <img src="docs/screenshots/signin.jpg" width="32%" alt="Sign in">
+  <img src="docs/screenshots/admin.jpg" width="32%" alt="Admin dashboard">
+  <img src="docs/screenshots/manual.jpg" width="32%" alt="User manual">
+</p>
+
+---
+
+## Run it
+
+### 1. Just open the app (local accounts, no server)
+
+Open `app/index.html` in a browser — it is a complete single file, so you can also copy just that one file anywhere. Create an account; the first one becomes the administrator. Accounts and trips live in that browser only.
+
+### 2. Run the server (real accounts, sync, email)
+
+```bash
+cd server
+cp config.example.json config.json     # set port, appDir, optional SMTP
+node server.js                          # → http://localhost:8080
+```
+
+Node 18+. **No `npm install` required** — `nodemailer` is optional and only used when SMTP is configured.
+
+Open `http://localhost:8080`; the app detects `/api/health` and switches to server accounts automatically.
+
+### 3. Host it
+
+Any Node host works — VPS, Fly.io, Render, Railway, a Raspberry Pi. Put HTTPS in front (nginx/Caddy/Cloudflare) and back up `server/data/`. Full walkthrough: [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+---
+
+## Accounts and roles
+
+| Role | Can do |
+|---|---|
+| **Administrator** (first account, or promoted) | Everything a member can, plus the Admin dashboard: accounts, activity, promote/demote, disable/enable, reset local passwords, delete accounts, export all data |
+| **Member** | Sign in, plan their own trips, export and back up their own data |
+
+- **Local mode** — accounts in IndexedDB, passwords hashed with PBKDF2-HMAC-SHA256 (210,000 iterations). A password is optional for a personal device; the sign-in screen marks those accounts.
+- **Server mode** — passwords hashed with scrypt (N=16384, r=8, p=1), sessions as HMAC-SHA256 signed tokens (7 days by default), trips synced per user.
+- Every trip carries an `ownerId`; users only ever see their own. Trips from before accounts existed can be claimed by the administrator.
+
+---
+
+## Export formats
+
+| Format | Use it for | Lossless |
+|---|---|---|
+| PDF, HTML | Printing, sending to family | — |
+| DOCX, PPTX | Editing in Word / presenting | — |
+| XLSX, CSV | Spreadsheets, budgets, lists | tabular only |
+| JSON, XML, YAML | Moving data between systems | **yes** |
+| ZIP backup | Full backup incl. photos and documents, optional AES-256-GCM password | **yes** |
+| ICS | Google Calendar, Apple Calendar, Outlook | events only |
+
+Reports take options: cover page and photo, A4/Letter, portrait/landscape, page numbers, header/footer, compact or detailed, and per-section include toggles.
+
+---
+
+## Repository layout
+
+```
+app/                  the built PWA (index.html + manifest + service worker + icons)
+src/                  modular sources; src/build.py assembles app/index.html
+server/               zero-dependency Node API: auth, trips, admin, email, static hosting
+docs/                 data model, import/export reference, API, deployment, QA checklist
+.github/workflows/    CI: syntax check, reproducible build, live API round-trip
+```
+
+Architecture in one line: **the browser owns the data** (IndexedDB, offline-first); the server is an optional sync + accounts + mail layer; every export is generated client-side.
+
+---
+
+## Build from source
+
+The app is plain HTML, CSS and JavaScript — no bundler, no framework.
+
+```bash
+python3 src/build.py app/index.html
+```
+
+`build.py` inlines `src/styles.css` and the JS modules (in dependency order) into `src/index.html`, producing the single-file app. The build is deterministic: running it twice produces identical bytes, which CI checks against the committed `app/index.html`.
+
+---
+
+## Tests and CI
+
+`.github/workflows/ci.yml` runs on every push:
+
+1. `node --check server/server.js`
+2. rebuild from `src/` and `cmp` against `app/index.html` (fails if the committed build is stale)
+3. start the server, check `/api/health`
+4. register → create a trip → read it back through the API
+
+Manual and automated checks that were run for the current release — including browser automation for accounts, isolation, admin, exports, backups, encryption and offline mode — are listed in [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md).
+
+---
+
+## Privacy and security
+
+- No analytics, no third-party trackers, no uploads. The only network calls are optional features: map tiles (OpenStreetMap), weather and geocoding (Open-Meteo), currency rates (Frankfurter/ECB), route distance (OSRM).
+- Local mode: data never leaves the browser. IndexedDB and localStorage are **not encrypted** — use an encrypted ZIP backup for passport scans.
+- Server mode: passwords are hashed, never returned by the API; trip files are per user; the API enforces ownership on every write.
+- Emails always go to the signed-in account's own address, so an export cannot be sent to a third party by mistake.
+
+---
+
+## Limitations
+
+- No native Android/iOS/Windows/macOS builds — this is the web/PWA implementation. `docs/DATA_MODEL.md` defines the record format a native client would share.
+- Sync is per-trip last-write-wins (no field-level merge, no live collaboration).
+- No self-service password reset by email; an administrator resets local passwords and can set a new server password.
+- PDF import is unsupported; DOCX/PPTX/ODT/HTML import is a reviewed text workflow.
+- Reminders fire only while a tab is open. Interface language is English; date/time/number formats are configurable.
+
+---
+
+## Documentation
+
+| File | Contents |
+|---|---|
+| [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) | Schema v2, entities, relationships, migrations, JSON examples |
+| [`docs/IMPORT_EXPORT.md`](docs/IMPORT_EXPORT.md) | Every format, what it preserves, the backup package layout |
+| [`docs/AUTH_API.md`](docs/AUTH_API.md) | HTTP API: auth, trips, admin, email, storage layout |
+| [`docs/DEPLOY.md`](docs/DEPLOY.md) | Hosting, HTTPS, SMTP, systemd, backups, upgrades |
+| [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md) | What was tested and what to check by hand |
+| [`CHANGELOG.md`](CHANGELOG.md) | Version history |
+
+**Licence:** none has been chosen yet. Until one is added, the default copyright applies — add a `LICENSE` file (MIT and Apache-2.0 are common for projects like this) before distributing.
+
+Version 3.0.0 · schema 2 · December 2026
