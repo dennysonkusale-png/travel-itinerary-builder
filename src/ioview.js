@@ -348,8 +348,9 @@
     try {
       const out = await IO.export(fmt, s, opts);
       let name = out.filename;
+      const nativeSaver = !!(window.TIBAndroid && window.TIBAndroid.saveFile);
       if (out.doc) {
-        if (wantEmail) {
+        if (wantEmail || nativeSaver) {
           out.data = new Uint8Array(out.doc.output('arraybuffer'));
         } else {
           out.doc.save(out.filename);

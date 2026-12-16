@@ -648,6 +648,10 @@
   }
 
   APP.printTrip = function (t) {
+    if (window.TIBAndroid) {
+      APP.toast('Printing is not available inside the Android app — export a PDF instead.', '', 6000);
+      return;
+    }
     const w = window.open('', '_blank');
     if (!w) {
       APP.toast('Allow pop-ups to print, or use the PDF export instead.', 'err', 5000);

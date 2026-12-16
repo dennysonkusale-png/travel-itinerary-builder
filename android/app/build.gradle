@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.travelitinerarybuilder.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.travelitinerarybuilder.app'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '3.0.0'
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ''
+            versionNameSuffix ''
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        resources.excludes += ['META-INF/*.kotlin_module']
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}
+
+// The web app lives in ../app and is bundled into the APK as assets/www
+def webAppDir = rootProject.file('../app')
+tasks.register('copyWebApp', Copy) {
+    from webAppDir
+    into layout.projectDirectory.dir('src/main/assets/www')
+    exclude '.nojekyll'
+}
+tasks.named('preBuild') { dependsOn 'copyWebApp' }

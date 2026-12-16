@@ -6076,6 +6076,10 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   }
 
   APP.printTrip = function (t) {
+    if (window.TIBAndroid) {
+      APP.toast('Printing is not available inside the Android app — export a PDF instead.', '', 6000);
+      return;
+    }
     const w = window.open('', '_blank');
     if (!w) {
       APP.toast('Allow pop-ups to print, or use the PDF export instead.', 'err', 5000);
@@ -7160,6 +7164,22 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     if (data instanceof Blob) blob = data;
     else if (data instanceof Uint8Array) blob = new Blob([data], { type: mime || 'application/octet-stream' });
     else blob = new Blob([String(data)], { type: mime || 'text/plain;charset=utf-8' });
+    APP.prefs.lastExport = { name: filename, at: new Date().toISOString(), bytes: blob.size };
+    APP.savePrefs();
+    // Android app (WebView): blob: downloads are ignored there, so pass the bytes to the native layer
+    if (window.TIBAndroid && window.TIBAndroid.saveFile) {
+      const fr = new FileReader();
+      fr.onload = function () {
+        const b64 = String(fr.result || '').split(',')[1] || '';
+        let res = 'failed';
+        try { res = window.TIBAndroid.saveFile(filename, mime || 'application/octet-stream', b64); } catch (e) { res = e.message || 'failed'; }
+        if (res === 'ok') APP.toast('Saved to Downloads: ' + filename, 'ok', 4500);
+        else APP.toast('Could not save the file: ' + res, 'err', 6000);
+      };
+      fr.onerror = function () { APP.toast('Could not read the file for saving.', 'err'); };
+      fr.readAsDataURL(blob);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;
@@ -8918,8 +8938,9 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     try {
       const out = await IO.export(fmt, s, opts);
       let name = out.filename;
+      const nativeSaver = !!(window.TIBAndroid && window.TIBAndroid.saveFile);
       if (out.doc) {
-        if (wantEmail) {
+        if (wantEmail || nativeSaver) {
           out.data = new Uint8Array(out.doc.output('arraybuffer'));
         } else {
           out.doc.save(out.filename);
@@ -10742,7 +10763,10 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     return html;
   };
 
-  APP.actions['manual-print'] = function () { window.print(); };
+  APP.actions['manual-print'] = function () {
+    if (window.TIBAndroid) return APP.toast('Printing is not available inside the Android app.', '', 5000);
+    window.print();
+  };
   APP.actions['manual-start'] = function () { APP.tripForm ? APP.tripForm(null) : APP.setRoute('trips'); };
 })();
 

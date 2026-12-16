@@ -191,6 +191,9 @@
     return html;
   };
 
-  APP.actions['manual-print'] = function () { window.print(); };
+  APP.actions['manual-print'] = function () {
+    if (window.TIBAndroid) return APP.toast('Printing is not available inside the Android app.', '', 5000);
+    window.print();
+  };
   APP.actions['manual-start'] = function () { APP.tripForm ? APP.tripForm(null) : APP.setRoute('trips'); };
 })();

@@ -823,6 +823,22 @@
     if (data instanceof Blob) blob = data;
     else if (data instanceof Uint8Array) blob = new Blob([data], { type: mime || 'application/octet-stream' });
     else blob = new Blob([String(data)], { type: mime || 'text/plain;charset=utf-8' });
+    APP.prefs.lastExport = { name: filename, at: new Date().toISOString(), bytes: blob.size };
+    APP.savePrefs();
+    // Android app (WebView): blob: downloads are ignored there, so pass the bytes to the native layer
+    if (window.TIBAndroid && window.TIBAndroid.saveFile) {
+      const fr = new FileReader();
+      fr.onload = function () {
+        const b64 = String(fr.result || '').split(',')[1] || '';
+        let res = 'failed';
+        try { res = window.TIBAndroid.saveFile(filename, mime || 'application/octet-stream', b64); } catch (e) { res = e.message || 'failed'; }
+        if (res === 'ok') APP.toast('Saved to Downloads: ' + filename, 'ok', 4500);
+        else APP.toast('Could not save the file: ' + res, 'err', 6000);
+      };
+      fr.onerror = function () { APP.toast('Could not read the file for saving.', 'err'); };
+      fr.readAsDataURL(blob);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;

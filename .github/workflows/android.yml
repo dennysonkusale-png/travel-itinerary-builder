@@ -1,0 +1,81 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'app/**'
+      - 'src/**'
+      - '.github/workflows/android.yml'
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up the Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /dev/null
+          yes | sdkmanager --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build the debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Check the bundle made it into the APK
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh "$APK"
+          unzip -l "$APK" | grep -q "assets/www/index.html" && echo "web bundle present"
+          unzip -l "$APK" | grep -q "classes.dex" && echo "dex present"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: travel-itinerary-builder-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: travel-itinerary-builder-apk
+          path: dist
+
+      - name: Rename the APK
+        run: mv dist/app-debug.apk "dist/Travel-Itinerary-Builder-${GITHUB_REF_NAME}.apk"
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          name: "Android build ${{ github.ref_name }}"
+          body: |
+            Android APK for Travel Itinerary Builder ${{ github.ref_name }}.
+
+            Install: download the APK, allow "install unknown apps" when prompted, open the file.
+
+            This is a debug-signed build for testing — not for the Play Store.
+            The app is the same web build as the PWA, bundled offline.
