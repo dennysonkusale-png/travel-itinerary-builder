@@ -17,24 +17,33 @@
         APP.adminState.users = (res.users || []).map(function (u) {
           return Object.assign({}, u, { mode: 'server' });
         });
+        const act = await APP.API.call('/api/admin/activity?limit=100');
+        APP.adminState.activity = act.activity || [];
       } else {
         const users = await APP.AuthDB.all();
         const all = await APP.Store.all();
         APP.adminState.users = users.map(function (u) {
           const mine = all.filter(function (t) { return t.ownerId === u.id; });
+          const lastUpdate = mine.reduce(function (latest, t) {
+            return (t.updatedAt || '') > latest ? t.updatedAt : latest;
+          }, '');
           return Object.assign({}, u, {
             tripCount: mine.length,
             activityCount: mine.reduce(function (s, t) {
               return s + (t.days || []).reduce(function (a, d) { return a + (d.activities || []).length; }, 0);
             }, 0),
             bytes: JSON.stringify(mine).length,
+            lastTripUpdate: lastUpdate || null,
             mode: 'local'
           });
         }).sort(function (a, b) { return (a.createdAt || '') < (b.createdAt || '') ? -1 : 1; });
+        const log = await APP.AuthDB.activityAll();
+        APP.adminState.activity = log.sort(function (a, b) { return (a.at || '') < (b.at || '') ? 1 : -1; }).slice(0, 100);
       }
     } catch (e) {
       APP.adminState.error = e.message;
       APP.adminState.users = [];
+      APP.adminState.activity = [];
     }
     APP.adminState.loading = false;
   }
@@ -84,7 +93,7 @@
     } else {
       html += '<div class="table-wrap"><table class="data"><thead><tr>' +
         '<th>Account</th><th>Role</th><th class="num">Trips</th><th class="num">Activities</th>' +
-        '<th>Created</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>' +
+        '<th>Created</th><th>Last sign-in</th><th>Last trip update</th><th>Status</th><th></th></tr></thead><tbody>' +
         users.map(function (u) {
           const self = u.id === AUTH.user.id;
           return '<tr><td><strong>' + U.esc(u.name) + '</strong>' + (self ? ' <span class="chip" style="font-size:.6rem">you</span>' : '') +
@@ -94,6 +103,7 @@
             '<td class="num">' + (u.activityCount == null ? '—' : u.activityCount) + '</td>' +
             '<td class="nowrap tiny">' + U.esc(u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : '—') + '</td>' +
             '<td class="nowrap tiny">' + U.esc(u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') + '</td>' +
+            '<td class="nowrap tiny">' + U.esc(u.lastTripUpdate ? new Date(u.lastTripUpdate).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') + '</td>' +
             '<td>' + (u.disabled ? '<span class="chip danger">Disabled</span>' : '<span class="chip ok">Active</span>') + '</td>' +
             '<td><div class="rowacts">' +
               '<button class="icon-btn" data-act="admin-role" data-id="' + U.attr(u.id) + '" title="' + (u.role === 'admin' ? 'Make member' : 'Make admin') + '"' + (self ? ' disabled' : '') + '>' + APP.ico('star') + '</button>' +
@@ -101,6 +111,31 @@
               (AUTH.mode === 'local' ? '<button class="icon-btn" data-act="admin-reset" data-id="' + U.attr(u.id) + '" title="Reset password">' + APP.ico('refresh') + '</button>' : '') +
               '<button class="icon-btn" data-act="admin-delete" data-id="' + U.attr(u.id) + '" title="Delete account"' + (self ? ' disabled' : '') + '>' + APP.ico('trash') + '</button>' +
             '</div></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    html += '</div>';
+
+    // ---- itinerary updates ----
+    const feed = APP.adminState.activity || [];
+    html += '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Itinerary updates</h2>' +
+      '<span class="spacer"></span><span class="chip">' + feed.length + ' recent</span>' +
+      '<button class="btn btn-sm" data-act="admin-refresh">' + APP.ico('refresh') + ' Refresh</button></div>' +
+      '<p class="small muted" style="margin-top:-4px">Every save, delete and import across all accounts, newest first. ' +
+      (AUTH.mode === 'server' ? 'Recorded by the server in <code>data/activity.jsonl</code>.' : 'Recorded in this browser; it is not uploaded anywhere.') + '</p>';
+    if (!feed.length) {
+      html += '<p class="small muted">No itinerary changes recorded yet. Updates appear here as soon as someone saves a trip.</p>';
+    } else {
+      html += '<div class="table-wrap" style="max-height:420px;overflow-y:auto"><table class="data"><thead><tr>' +
+        '<th>When</th><th>Who</th><th>Trip</th><th>Change</th><th class="num">Days</th><th class="num">Activities</th></tr></thead><tbody>' +
+        feed.map(function (e) {
+          const action = e.action === 'created' ? 'Created' : e.action === 'deleted' ? 'Deleted' : e.action === 'imported' ? 'Imported' : 'Updated';
+          const cls = e.action === 'created' ? 'ok' : e.action === 'deleted' ? 'danger' : e.action === 'imported' ? 'accent' : '';
+          return '<tr><td class="nowrap tiny">' + U.esc(new Date(e.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) + '</td>' +
+            '<td><strong>' + U.esc(e.userName || '—') + '</strong><div class="tiny muted">' + U.esc(e.userEmail || '') + '</div></td>' +
+            '<td>' + U.esc(e.tripTitle || '—') + '</td>' +
+            '<td><span class="chip ' + cls + '">' + action + '</span></td>' +
+            '<td class="num">' + (e.days == null ? '—' : e.days) + '</td>' +
+            '<td class="num">' + (e.activities == null ? '—' : e.activities) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
     html += '</div>';
@@ -128,6 +163,7 @@
   /* ---------------------------------------------------------------- actions */
   APP.actions['admin-refresh'] = function () {
     APP.adminState.users = null;
+    APP.adminState.activity = null;
     APP.renderView();
   };
 

@@ -85,6 +85,11 @@
     return '<form id="auth-create" novalidate>' +
       '<div class="field"><label for="cu-name">Your name</label><input type="text" id="cu-name" value="' + U.attr(pendingName) + '" placeholder="Denny Sonkusale" autocomplete="name" required></div>' +
       '<div class="field" style="margin-top:10px"><label for="cu-email">Email</label><input type="email" id="cu-email" value="' + U.attr(pendingEmail) + '" placeholder="you@example.com" autocomplete="username" required></div>' +
+      ((AUTH.mode === 'server' && AUTH.serverInfo && AUTH.serverInfo.features && AUTH.serverInfo.features.registrationCode)
+        ? '<div class="field" style="margin-top:10px"><label for="cu-code">Invitation code</label>' +
+          '<input type="text" id="cu-code" placeholder="Ask the administrator for the code" autocomplete="off">' +
+          '<span class="hint">This server only accepts new accounts with an invitation code.</span></div>'
+        : '') +
       '<div class="field" style="margin-top:10px"><label for="cu-pass">Password <span class="muted">(optional)</span></label>' +
         '<input type="password" id="cu-pass" placeholder="At least 8 characters" autocomplete="new-password">' +
         '<span class="hint">' + (isFirst
@@ -248,7 +253,11 @@
     error = '';
     try {
       if (AUTH.mode === 'server') {
-        const res = await APP.API.call('/api/auth/register', { method: 'POST', body: { name: name, email: email, password: pass } });
+        const code = (U.byId('cu-code') || {}).value || '';
+        const res = await APP.API.call('/api/auth/register', {
+          method: 'POST',
+          body: { name: name, email: email, password: pass, code: code }
+        });
         AUTH.user = res.user;
         await APP.startSession(res.user, res.token);
       } else {

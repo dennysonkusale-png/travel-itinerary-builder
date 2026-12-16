@@ -61,6 +61,18 @@
 | 42 | Server: `/api/health` no longer reports the number of accounts | Pass |
 | 43 | Server: the administrator can still list, promote and disable accounts | Pass |
 
+### Admin oversight and hosting (v3.3.0)
+| # | Check | Result |
+|---|---|---|
+| 44 | Local: admin dashboard lists accounts with a “last trip update” column | Pass |
+| 45 | Local: every create / update / delete appears in the itinerary-updates feed with who, what and when | Pass |
+| 46 | Local: a member still gets “Administrators only” and never loads the feed | Pass |
+| 47 | Server: `PUT`/`DELETE /api/trips/:id` append to `data/activity.jsonl`, repeats within 2 min collapse | Pass |
+| 48 | Server: `GET /api/admin/activity` returns the feed to admins, 403 to members | Pass |
+| 49 | Server: `/api/admin/users` includes `lastTripUpdate`; bulk export includes the activity log | Pass |
+| 50 | Server: with `REGISTRATION_CODE` set, registration returns 403 without/with a wrong code and 201 with the right one | Pass |
+| 51 | Server: `/api/health` advertises `features.registrationCode` so the form asks for it | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

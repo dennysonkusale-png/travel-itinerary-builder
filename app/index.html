@@ -2350,7 +2350,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.2.0';
+  APP.version = '3.3.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -2364,10 +2364,11 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     open: function () {
       return new Promise(function (res, rej) {
         try {
-          const req = indexedDB.open(USERS_DB, 1);
+          const req = indexedDB.open(USERS_DB, 2);
           req.onupgradeneeded = function () {
             const db = req.result;
             if (!db.objectStoreNames.contains('users')) db.createObjectStore('users', { keyPath: 'id' });
+            if (!db.objectStoreNames.contains('activity')) db.createObjectStore('activity', { keyPath: 'id' });
           };
           req.onsuccess = function () { AuthDB.db = req.result; res(true); };
           req.onerror = function () { rej(new Error('Account storage is unavailable in this browser.')); };
@@ -2409,6 +2410,39 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     },
     get: function (id) {
       return AuthDB.all().then(function (list) { return list.find(function (u) { return u.id === id; }) || null; });
+    },
+    activityAll: function () {
+      return new Promise(function (res) {
+        if (!AuthDB.db) return res([]);
+        try {
+          const tx = AuthDB.db.transaction('activity', 'readonly');
+          const req = tx.objectStore('activity').getAll();
+          req.onsuccess = function () { res(req.result || []); };
+          req.onerror = function () { res([]); };
+        } catch (e) { res([]); }
+      });
+    },
+    activityPut: function (entry) {
+      return new Promise(function (res) {
+        if (!AuthDB.db) return res(false);
+        try {
+          const tx = AuthDB.db.transaction('activity', 'readwrite');
+          tx.objectStore('activity').put(entry);
+          tx.oncomplete = function () { res(true); };
+          tx.onerror = function () { res(false); };
+        } catch (e) { res(false); }
+      });
+    },
+    activityClear: function () {
+      return new Promise(function (res) {
+        if (!AuthDB.db) return res(false);
+        try {
+          const tx = AuthDB.db.transaction('activity', 'readwrite');
+          tx.objectStore('activity').clear();
+          tx.oncomplete = function () { res(true); };
+          tx.onerror = function () { res(false); };
+        } catch (e) { res(false); }
+      });
     }
   };
   APP.AuthDB = AuthDB;
@@ -2634,6 +2668,8 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     APP.prefs.lastBackup = null;
     APP.savePrefs();
     try { localStorage.removeItem('tib.sync.v3'); } catch (e) {}
+    // the audit trail belongs to the accounts, not to the session: keep it, but
+    // never render it without an administrator signed in
     try { sessionStorage.removeItem('tib.noServer'); } catch (e) {}
     location.hash = '';
     if (APP.resetAuthTab) APP.resetAuthTab();
@@ -2700,18 +2736,77 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   };
 
   /* ----------------------------------------------------- save/delete overrides */
+  /**
+   * Audit trail shown on the administrator's dashboard. Stored locally in every
+   * mode (so the feed still works offline); in server mode the server keeps its
+   * own copy and the dashboard reads that one.
+   */
+  APP.logEvent = function (action, trip) {
+    if (!AUTH.user || !trip) return Promise.resolve(false);
+    const entry = {
+      id: U.uid('ev'),
+      at: new Date().toISOString(),
+      action: action,                       // created | updated | deleted | imported
+      userId: AUTH.user.id,
+      userName: AUTH.user.name,
+      userEmail: AUTH.user.email,
+      tripId: trip.id,
+      tripTitle: trip.title,
+      days: (trip.days || []).length,
+      activities: (trip.days || []).reduce(function (a, d) { return a + (d.activities || []).length; }, 0)
+    };
+    return AuthDB.activityAll().then(function (list) {
+      // collapse repeated saves of the same trip within two minutes
+      const last = list.sort(function (a, b) { return (a.at || '') < (b.at || '') ? 1 : -1; })[0];
+      if (last && last.tripId === entry.tripId && last.action === entry.action &&
+          (Date.now() - new Date(last.at).getTime()) < 120000) {
+        entry.id = last.id;
+      }
+      const write = AuthDB.activityPut(entry);
+      if (list.length > 900) {
+        const drop = list.sort(function (a, b) { return (a.at || '') < (b.at || '') ? -1 : 1; }).slice(0, list.length - 800);
+        return write.then(function () { return Promise.all(drop.map(function (e) { return AuthDB.activityPut(Object.assign({}, e)); })); })
+          .then(function () { return pruneActivity(); });
+      }
+      return write;
+    }).catch(function () { return false; });
+  };
+  function pruneActivity() {
+    // keep the newest ~800 entries
+    return AuthDB.activityAll().then(function (list) {
+      if (list.length <= 800) return true;
+      const sorted = list.sort(function (a, b) { return (a.at || '') < (b.at || '') ? -1 : 1; });
+      const remove = sorted.slice(0, list.length - 800);
+      return Promise.all(remove.map(function (e) {
+        return new Promise(function (res) {
+          try {
+            const tx = AuthDB.db.transaction('activity', 'readwrite');
+            tx.objectStore('activity').delete(e.id);
+            tx.oncomplete = function () { res(true); };
+            tx.onerror = function () { res(false); };
+          } catch (err) { res(false); }
+        });
+      }));
+    }).catch(function () { return false; });
+  }
+  APP.pruneActivity = pruneActivity;
+
   const origSaveTrip = APP.saveTrip;
   APP.saveTrip = function (trip, silent) {
     if (trip && AUTH.user) trip.ownerId = AUTH.user.id;
+    const known = !!(trip && (APP.trips || []).some(function (t) { return t.id === trip.id; }));
     return origSaveTrip(trip, silent).then(function (ok) {
       if (ok && APP.syncPush) APP.syncPush(trip);
+      if (ok && trip) APP.logEvent(known ? 'updated' : 'created', trip);
       return ok;
     });
   };
   const origRemoveTrip = APP.removeTrip;
   APP.removeTrip = function (id) {
+    const trip = (APP.trips || []).find(function (t) { return t.id === id; });
     return origRemoveTrip(id).then(function (r) {
       if (APP.syncDelete) APP.syncDelete(id);
+      if (trip) APP.logEvent('deleted', trip);
       return r;
     });
   };
@@ -10165,6 +10260,11 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     return '<form id="auth-create" novalidate>' +
       '<div class="field"><label for="cu-name">Your name</label><input type="text" id="cu-name" value="' + U.attr(pendingName) + '" placeholder="Denny Sonkusale" autocomplete="name" required></div>' +
       '<div class="field" style="margin-top:10px"><label for="cu-email">Email</label><input type="email" id="cu-email" value="' + U.attr(pendingEmail) + '" placeholder="you@example.com" autocomplete="username" required></div>' +
+      ((AUTH.mode === 'server' && AUTH.serverInfo && AUTH.serverInfo.features && AUTH.serverInfo.features.registrationCode)
+        ? '<div class="field" style="margin-top:10px"><label for="cu-code">Invitation code</label>' +
+          '<input type="text" id="cu-code" placeholder="Ask the administrator for the code" autocomplete="off">' +
+          '<span class="hint">This server only accepts new accounts with an invitation code.</span></div>'
+        : '') +
       '<div class="field" style="margin-top:10px"><label for="cu-pass">Password <span class="muted">(optional)</span></label>' +
         '<input type="password" id="cu-pass" placeholder="At least 8 characters" autocomplete="new-password">' +
         '<span class="hint">' + (isFirst
@@ -10328,7 +10428,11 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     error = '';
     try {
       if (AUTH.mode === 'server') {
-        const res = await APP.API.call('/api/auth/register', { method: 'POST', body: { name: name, email: email, password: pass } });
+        const code = (U.byId('cu-code') || {}).value || '';
+        const res = await APP.API.call('/api/auth/register', {
+          method: 'POST',
+          body: { name: name, email: email, password: pass, code: code }
+        });
         AUTH.user = res.user;
         await APP.startSession(res.user, res.token);
       } else {
@@ -10367,24 +10471,33 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
         APP.adminState.users = (res.users || []).map(function (u) {
           return Object.assign({}, u, { mode: 'server' });
         });
+        const act = await APP.API.call('/api/admin/activity?limit=100');
+        APP.adminState.activity = act.activity || [];
       } else {
         const users = await APP.AuthDB.all();
         const all = await APP.Store.all();
         APP.adminState.users = users.map(function (u) {
           const mine = all.filter(function (t) { return t.ownerId === u.id; });
+          const lastUpdate = mine.reduce(function (latest, t) {
+            return (t.updatedAt || '') > latest ? t.updatedAt : latest;
+          }, '');
           return Object.assign({}, u, {
             tripCount: mine.length,
             activityCount: mine.reduce(function (s, t) {
               return s + (t.days || []).reduce(function (a, d) { return a + (d.activities || []).length; }, 0);
             }, 0),
             bytes: JSON.stringify(mine).length,
+            lastTripUpdate: lastUpdate || null,
             mode: 'local'
           });
         }).sort(function (a, b) { return (a.createdAt || '') < (b.createdAt || '') ? -1 : 1; });
+        const log = await APP.AuthDB.activityAll();
+        APP.adminState.activity = log.sort(function (a, b) { return (a.at || '') < (b.at || '') ? 1 : -1; }).slice(0, 100);
       }
     } catch (e) {
       APP.adminState.error = e.message;
       APP.adminState.users = [];
+      APP.adminState.activity = [];
     }
     APP.adminState.loading = false;
   }
@@ -10434,7 +10547,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
     } else {
       html += '<div class="table-wrap"><table class="data"><thead><tr>' +
         '<th>Account</th><th>Role</th><th class="num">Trips</th><th class="num">Activities</th>' +
-        '<th>Created</th><th>Last sign-in</th><th>Status</th><th></th></tr></thead><tbody>' +
+        '<th>Created</th><th>Last sign-in</th><th>Last trip update</th><th>Status</th><th></th></tr></thead><tbody>' +
         users.map(function (u) {
           const self = u.id === AUTH.user.id;
           return '<tr><td><strong>' + U.esc(u.name) + '</strong>' + (self ? ' <span class="chip" style="font-size:.6rem">you</span>' : '') +
@@ -10444,6 +10557,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
             '<td class="num">' + (u.activityCount == null ? '—' : u.activityCount) + '</td>' +
             '<td class="nowrap tiny">' + U.esc(u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : '—') + '</td>' +
             '<td class="nowrap tiny">' + U.esc(u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') + '</td>' +
+            '<td class="nowrap tiny">' + U.esc(u.lastTripUpdate ? new Date(u.lastTripUpdate).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') + '</td>' +
             '<td>' + (u.disabled ? '<span class="chip danger">Disabled</span>' : '<span class="chip ok">Active</span>') + '</td>' +
             '<td><div class="rowacts">' +
               '<button class="icon-btn" data-act="admin-role" data-id="' + U.attr(u.id) + '" title="' + (u.role === 'admin' ? 'Make member' : 'Make admin') + '"' + (self ? ' disabled' : '') + '>' + APP.ico('star') + '</button>' +
@@ -10451,6 +10565,31 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
               (AUTH.mode === 'local' ? '<button class="icon-btn" data-act="admin-reset" data-id="' + U.attr(u.id) + '" title="Reset password">' + APP.ico('refresh') + '</button>' : '') +
               '<button class="icon-btn" data-act="admin-delete" data-id="' + U.attr(u.id) + '" title="Delete account"' + (self ? ' disabled' : '') + '>' + APP.ico('trash') + '</button>' +
             '</div></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    html += '</div>';
+
+    // ---- itinerary updates ----
+    const feed = APP.adminState.activity || [];
+    html += '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Itinerary updates</h2>' +
+      '<span class="spacer"></span><span class="chip">' + feed.length + ' recent</span>' +
+      '<button class="btn btn-sm" data-act="admin-refresh">' + APP.ico('refresh') + ' Refresh</button></div>' +
+      '<p class="small muted" style="margin-top:-4px">Every save, delete and import across all accounts, newest first. ' +
+      (AUTH.mode === 'server' ? 'Recorded by the server in <code>data/activity.jsonl</code>.' : 'Recorded in this browser; it is not uploaded anywhere.') + '</p>';
+    if (!feed.length) {
+      html += '<p class="small muted">No itinerary changes recorded yet. Updates appear here as soon as someone saves a trip.</p>';
+    } else {
+      html += '<div class="table-wrap" style="max-height:420px;overflow-y:auto"><table class="data"><thead><tr>' +
+        '<th>When</th><th>Who</th><th>Trip</th><th>Change</th><th class="num">Days</th><th class="num">Activities</th></tr></thead><tbody>' +
+        feed.map(function (e) {
+          const action = e.action === 'created' ? 'Created' : e.action === 'deleted' ? 'Deleted' : e.action === 'imported' ? 'Imported' : 'Updated';
+          const cls = e.action === 'created' ? 'ok' : e.action === 'deleted' ? 'danger' : e.action === 'imported' ? 'accent' : '';
+          return '<tr><td class="nowrap tiny">' + U.esc(new Date(e.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })) + '</td>' +
+            '<td><strong>' + U.esc(e.userName || '—') + '</strong><div class="tiny muted">' + U.esc(e.userEmail || '') + '</div></td>' +
+            '<td>' + U.esc(e.tripTitle || '—') + '</td>' +
+            '<td><span class="chip ' + cls + '">' + action + '</span></td>' +
+            '<td class="num">' + (e.days == null ? '—' : e.days) + '</td>' +
+            '<td class="num">' + (e.activities == null ? '—' : e.activities) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
     }
     html += '</div>';
@@ -10478,6 +10617,7 @@ body.auth-locked .fab,body.auth-locked .sidebar,body.auth-locked .topbar{display
   /* ---------------------------------------------------------------- actions */
   APP.actions['admin-refresh'] = function () {
     APP.adminState.users = null;
+    APP.adminState.activity = null;
     APP.renderView();
   };
 

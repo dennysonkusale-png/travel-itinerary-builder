@@ -7,7 +7,7 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.2.0';
+  APP.version = '3.3.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -21,10 +21,11 @@
     open: function () {
       return new Promise(function (res, rej) {
         try {
-          const req = indexedDB.open(USERS_DB, 1);
+          const req = indexedDB.open(USERS_DB, 2);
           req.onupgradeneeded = function () {
             const db = req.result;
             if (!db.objectStoreNames.contains('users')) db.createObjectStore('users', { keyPath: 'id' });
+            if (!db.objectStoreNames.contains('activity')) db.createObjectStore('activity', { keyPath: 'id' });
           };
           req.onsuccess = function () { AuthDB.db = req.result; res(true); };
           req.onerror = function () { rej(new Error('Account storage is unavailable in this browser.')); };
@@ -66,6 +67,39 @@
     },
     get: function (id) {
       return AuthDB.all().then(function (list) { return list.find(function (u) { return u.id === id; }) || null; });
+    },
+    activityAll: function () {
+      return new Promise(function (res) {
+        if (!AuthDB.db) return res([]);
+        try {
+          const tx = AuthDB.db.transaction('activity', 'readonly');
+          const req = tx.objectStore('activity').getAll();
+          req.onsuccess = function () { res(req.result || []); };
+          req.onerror = function () { res([]); };
+        } catch (e) { res([]); }
+      });
+    },
+    activityPut: function (entry) {
+      return new Promise(function (res) {
+        if (!AuthDB.db) return res(false);
+        try {
+          const tx = AuthDB.db.transaction('activity', 'readwrite');
+          tx.objectStore('activity').put(entry);
+          tx.oncomplete = function () { res(true); };
+          tx.onerror = function () { res(false); };
+        } catch (e) { res(false); }
+      });
+    },
+    activityClear: function () {
+      return new Promise(function (res) {
+        if (!AuthDB.db) return res(false);
+        try {
+          const tx = AuthDB.db.transaction('activity', 'readwrite');
+          tx.objectStore('activity').clear();
+          tx.oncomplete = function () { res(true); };
+          tx.onerror = function () { res(false); };
+        } catch (e) { res(false); }
+      });
     }
   };
   APP.AuthDB = AuthDB;
@@ -291,6 +325,8 @@
     APP.prefs.lastBackup = null;
     APP.savePrefs();
     try { localStorage.removeItem('tib.sync.v3'); } catch (e) {}
+    // the audit trail belongs to the accounts, not to the session: keep it, but
+    // never render it without an administrator signed in
     try { sessionStorage.removeItem('tib.noServer'); } catch (e) {}
     location.hash = '';
     if (APP.resetAuthTab) APP.resetAuthTab();
@@ -357,18 +393,77 @@
   };
 
   /* ----------------------------------------------------- save/delete overrides */
+  /**
+   * Audit trail shown on the administrator's dashboard. Stored locally in every
+   * mode (so the feed still works offline); in server mode the server keeps its
+   * own copy and the dashboard reads that one.
+   */
+  APP.logEvent = function (action, trip) {
+    if (!AUTH.user || !trip) return Promise.resolve(false);
+    const entry = {
+      id: U.uid('ev'),
+      at: new Date().toISOString(),
+      action: action,                       // created | updated | deleted | imported
+      userId: AUTH.user.id,
+      userName: AUTH.user.name,
+      userEmail: AUTH.user.email,
+      tripId: trip.id,
+      tripTitle: trip.title,
+      days: (trip.days || []).length,
+      activities: (trip.days || []).reduce(function (a, d) { return a + (d.activities || []).length; }, 0)
+    };
+    return AuthDB.activityAll().then(function (list) {
+      // collapse repeated saves of the same trip within two minutes
+      const last = list.sort(function (a, b) { return (a.at || '') < (b.at || '') ? 1 : -1; })[0];
+      if (last && last.tripId === entry.tripId && last.action === entry.action &&
+          (Date.now() - new Date(last.at).getTime()) < 120000) {
+        entry.id = last.id;
+      }
+      const write = AuthDB.activityPut(entry);
+      if (list.length > 900) {
+        const drop = list.sort(function (a, b) { return (a.at || '') < (b.at || '') ? -1 : 1; }).slice(0, list.length - 800);
+        return write.then(function () { return Promise.all(drop.map(function (e) { return AuthDB.activityPut(Object.assign({}, e)); })); })
+          .then(function () { return pruneActivity(); });
+      }
+      return write;
+    }).catch(function () { return false; });
+  };
+  function pruneActivity() {
+    // keep the newest ~800 entries
+    return AuthDB.activityAll().then(function (list) {
+      if (list.length <= 800) return true;
+      const sorted = list.sort(function (a, b) { return (a.at || '') < (b.at || '') ? -1 : 1; });
+      const remove = sorted.slice(0, list.length - 800);
+      return Promise.all(remove.map(function (e) {
+        return new Promise(function (res) {
+          try {
+            const tx = AuthDB.db.transaction('activity', 'readwrite');
+            tx.objectStore('activity').delete(e.id);
+            tx.oncomplete = function () { res(true); };
+            tx.onerror = function () { res(false); };
+          } catch (err) { res(false); }
+        });
+      }));
+    }).catch(function () { return false; });
+  }
+  APP.pruneActivity = pruneActivity;
+
   const origSaveTrip = APP.saveTrip;
   APP.saveTrip = function (trip, silent) {
     if (trip && AUTH.user) trip.ownerId = AUTH.user.id;
+    const known = !!(trip && (APP.trips || []).some(function (t) { return t.id === trip.id; }));
     return origSaveTrip(trip, silent).then(function (ok) {
       if (ok && APP.syncPush) APP.syncPush(trip);
+      if (ok && trip) APP.logEvent(known ? 'updated' : 'created', trip);
       return ok;
     });
   };
   const origRemoveTrip = APP.removeTrip;
   APP.removeTrip = function (id) {
+    const trip = (APP.trips || []).find(function (t) { return t.id === id; });
     return origRemoveTrip(id).then(function (r) {
       if (APP.syncDelete) APP.syncDelete(id);
+      if (trip) APP.logEvent('deleted', trip);
       return r;
     });
   };

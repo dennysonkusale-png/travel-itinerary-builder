@@ -1,7 +1,7 @@
 # Travel Itinerary Builder
 
 [![CI](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml/badge.svg)](https://github.com/dennysonkusale-png/travel-itinerary-builder/actions/workflows/ci.yml)
-![version](https://img.shields.io/badge/version-3.2.0-0f6fb8)
+![version](https://img.shields.io/badge/version-3.3.0-0f6fb8)
 ![node](https://img.shields.io/badge/node-%3E%3D18-339933)
 ![PWA](https://img.shields.io/badge/PWA-installable-5a0fc8)
 
@@ -48,7 +48,7 @@ To run the demo with real server accounts and sync instead, use the Node server 
 | **Money** | Budget vs actual, emergency fund, category doughnut and daily bars, who-paid-what splitting, currency converter with the rate date |
 | **Views** | Dashboard with stats and countdowns, month/week/day calendar, map with route line, yearly travel statistics |
 | **Import / Export Centre** | Choose scope (all trips / selected trips / one trip / selected days) and modules, then export as a report or as data; imports with preview and duplicate handling |
-| **Accounts** | Sign-in, per-user trips, administrator dashboard, in-app user manual, per-user default export format, email-an-export |
+| **Accounts** | Sign-in, per-user trips, administrator dashboard with the account list and an itinerary-updates feed, in-app user manual, per-user default export format, email-an-export |
 | **Look and feel** | Light/dark/system, 13 palettes plus custom colours, saved themes, fonts, background photo, text size |
 
 <p align="center">
@@ -97,6 +97,18 @@ Install: copy the file to the phone, allow “install unknown apps” for your b
 - Debug-signed, so it is for testing and sharing, **not** the Play Store. A store build needs your own keystore.
 - Printing is not available inside the app (WebView cannot print) — use **Export → PDF**; the app tells you this when you tap Print.
 - Prefer no APK? The PWA installs from Chrome: open the [live demo](#live-demo) → menu → *Add to Home screen*.
+
+## Put it online
+
+The app and its accounts server ship as one Docker image; the app switches to server accounts automatically when it is served by the API.
+
+- **Render (blueprint):** New → Blueprint → pick this repo → set `ADMIN_EMAIL` and `REGISTRATION_CODE` → Apply. `render.yaml` is included.
+- **Fly.io:** `fly launch --no-deploy`, create a volume, `fly secrets set ADMIN_EMAIL=… REGISTRATION_CODE=…`, `fly deploy`. `fly.toml` is included.
+- **Any VPS:** `docker build -t tib .` and run with a volume for `data/`; nginx/Caddy for TLS.
+
+Full walkthrough, including what each environment variable does and how to back up the server: [`docs/DEPLOY-ONLINE.md`](docs/DEPLOY-ONLINE.md).
+
+`ADMIN_EMAIL` decides who is administrator — set it before the first sign-up, or the first person to register becomes admin. `REGISTRATION_CODE` keeps a public URL closed to strangers; the sign-up form asks for it automatically.
 
 ## Accounts and roles
 
@@ -215,4 +227,4 @@ How it is enforced:
 
 **Licence:** none has been chosen yet. Until one is added, the default copyright applies — add a `LICENSE` file (MIT and Apache-2.0 are common for projects like this) before distributing.
 
-Version 3.2.0 · schema 2 · December 2026
+Version 3.3.0 · schema 2 · December 2026

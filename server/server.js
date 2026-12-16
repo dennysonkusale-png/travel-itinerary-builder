@@ -37,7 +37,8 @@ function loadConfig() {
     appDir: path.resolve(ROOT, process.env.APP_DIR || cfg.appDir || 'app'),
     allowedOrigins: cfg.allowedOrigins || [],
     adminEmail: (process.env.ADMIN_EMAIL || cfg.adminEmail || '').toLowerCase(),
-    tokenDays: Number(cfg.tokenDays || 7),
+    registrationCode: String(cfg.registrationCode || process.env.REGISTRATION_CODE || ''),
+    tokenDays: Number(cfg.tokenDays || process.env.TOKEN_DAYS || 7),
     maxBodyMB: Number(cfg.maxBodyMB || 40),
     smtp: cfg.smtp || null
   };
@@ -249,7 +250,65 @@ async function tripStats(userId) {
   const trips = await listTrips(userId);
   const activities = trips.reduce((s, t) =>
     s + ((t.days || []).reduce((a, d) => a + ((d.activities || []).length), 0)), 0);
-  return { tripCount: trips.length, activityCount: activities, bytes: JSON.stringify(trips).length };
+  const lastTripUpdate = trips.reduce((latest, t) => ((t.updatedAt || '') > latest ? t.updatedAt : latest), '');
+  return {
+    tripCount: trips.length,
+    activityCount: activities,
+    bytes: JSON.stringify(trips).length,
+    lastTripUpdate: lastTripUpdate || null
+  };
+}
+
+/* ------------------------------------------------------------- activity log
+   Append-only JSON lines. Administrators read it through /api/admin/activity;
+   nobody else can. Repeated saves of the same trip within two minutes collapse
+   into one entry so the feed stays readable. */
+const ACTIVITY_FILE = path.join(DATA, 'activity.jsonl');
+
+async function logActivity(user, action, trip) {
+  const entry = {
+    at: nowISO(),
+    action,                                   // created | updated | deleted
+    userId: user.id,
+    userName: user.name,
+    userEmail: user.email,
+    tripId: trip && trip.id,
+    tripTitle: trip && trip.title,
+    days: trip ? (trip.days || []).length : 0,
+    activities: trip ? (trip.days || []).reduce((a, d) => a + ((d.activities || []).length), 0) : 0
+  };
+  await withLock(async () => {
+    let previous = null;
+    try {
+      const raw = await fsp.readFile(ACTIVITY_FILE, 'utf8');
+      const lines = raw.trim().split('\n').filter(Boolean);
+      if (lines.length) previous = JSON.parse(lines[lines.length - 1]);
+    } catch (e) { previous = null; }
+    const recent = previous && previous.tripId === entry.tripId && previous.action === action &&
+      (Date.now() - new Date(previous.at).getTime()) < 120000;
+    if (recent) {
+      // rewrite the last line instead of adding a duplicate
+      const raw = await fsp.readFile(ACTIVITY_FILE, 'utf8');
+      const lines = raw.trim().split('\n').filter(Boolean);
+      lines[lines.length - 1] = JSON.stringify(entry);
+      await fsp.writeFile(ACTIVITY_FILE, lines.join('\n') + '\n');
+    } else {
+      await fsp.appendFile(ACTIVITY_FILE, JSON.stringify(entry) + '\n');
+    }
+  });
+}
+
+async function readActivity(limit) {
+  try {
+    const raw = await fsp.readFile(ACTIVITY_FILE, 'utf8');
+    const lines = raw.trim().split('\n').filter(Boolean);
+    return lines.slice(-Math.max(1, Math.min(limit || 100, 500)))
+      .map((l) => { try { return JSON.parse(l); } catch (e) { return null; } })
+      .filter(Boolean)
+      .reverse();
+  } catch (e) {
+    return [];
+  }
 }
 
 /* -------------------------------------------------------------------- email */
@@ -340,10 +399,15 @@ async function handleApi(req, res, url) {
   if (parts[0] === 'health' && method === 'GET') {
     return sendJSON(res, 200, {
       app: 'travel-itinerary-builder',
-      version: '3.1.0',
+      version: '3.3.0',
       schema: 2,
       host: req.headers.host,
-      features: { email: !!(CONFIG.smtp && CONFIG.smtp.host), outbox: true, sync: true },
+      features: {
+        email: !!(CONFIG.smtp && CONFIG.smtp.host),
+        outbox: true,
+        sync: true,
+        registrationCode: !!CONFIG.registrationCode
+      },
       time: nowISO()
     });
   }
@@ -357,6 +421,9 @@ async function handleApi(req, res, url) {
     const name = String(body.name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
+    if (CONFIG.registrationCode && String(body.code || '') !== CONFIG.registrationCode) {
+      return sendJSON(res, 403, { error: 'An invitation code is required to create an account.' });
+    }
     if (!name) return sendJSON(res, 400, { error: 'Enter your name.' });
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return sendJSON(res, 400, { error: 'Enter a valid email address.' });
     if (password && password.length < 8) return sendJSON(res, 400, { error: 'Use at least 8 characters for the password.' });
@@ -458,11 +525,16 @@ async function handleApi(req, res, url) {
       if (String(trip.id) !== String(id)) return sendJSON(res, 400, { error: 'Trip id mismatch.' });
       trip.ownerId = u.id;
       trip.updatedAt = trip.updatedAt || nowISO();
+      const existed = await fsp.access(tripFile(u.id, id)).then(() => true, () => false);
       await withLock(() => writeJSONAtomic(tripFile(u.id, id), trip));
+      await logActivity(u, existed ? 'updated' : 'created', trip);
       return sendJSON(res, 200, { ok: true, id: id, updatedAt: trip.updatedAt });
     }
     if (method === 'DELETE') {
+      let removed = null;
+      try { removed = JSON.parse(await fsp.readFile(tripFile(u.id, id), 'utf8')); } catch (e) { removed = null; }
       try { await fsp.unlink(tripFile(u.id, id)); } catch (e) { /* already gone */ }
+      if (removed) await logActivity(u, 'deleted', removed);
       return sendJSON(res, 200, { ok: true });
     }
   }
@@ -511,6 +583,13 @@ async function handleApi(req, res, url) {
     }
   }
 
+  if (parts[0] === 'admin' && parts[1] === 'activity' && method === 'GET') {
+    requireAdmin();
+    const limit = Number(url.searchParams.get('limit') || 100);
+    const entries = await readActivity(limit);
+    return sendJSON(res, 200, { activity: entries, count: entries.length });
+  }
+
   if (parts[0] === 'admin' && parts[1] === 'export' && method === 'GET') {
     requireAdmin();
     const accounts = [];
@@ -518,8 +597,8 @@ async function handleApi(req, res, url) {
       accounts.push(Object.assign(publicUser(u), { trips: await listTrips(u.id) }));
     }
     return sendJSON(res, 200, {
-      app: 'Travel Itinerary Builder', app_version: '3.0.0', schema_version: 2,
-      exported_at: nowISO(), accounts
+      app: 'Travel Itinerary Builder', app_version: '3.3.0', schema_version: 2,
+      exported_at: nowISO(), accounts, activity: await readActivity(500)
     });
   }
 

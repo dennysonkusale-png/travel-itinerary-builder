@@ -1,0 +1,35 @@
+# fly.io: `fly launch --no-deploy` then `fly volumes create tib_data --size 1`
+# and set DATA_DIR=/data. See docs/DEPLOY-ONLINE.md.
+app = "travel-itinerary-builder"
+primary_region = "bom"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  DATA_DIR = "/data"
+  APP_DIR = "/app/app"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "suspend"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [http_service.http_options.response.headers]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "10s"
+  method = "GET"
+  path = "/api/health"
+
+[[mounts]]
+  source = "tib_data"
+  destination = "/data"

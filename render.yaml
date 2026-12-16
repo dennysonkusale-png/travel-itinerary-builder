@@ -1,0 +1,37 @@
+# One-click deploy: https://render.com → New → Blueprint → pick this repository.
+# Render gives the service a public HTTPS URL; the app is served from the same
+# origin as the API, so it switches to server accounts automatically.
+services:
+  - type: web
+    name: travel-itinerary-builder
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter              # a paid plan is needed for the persistent disk below
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: APP_DIR
+        value: /app/app
+      # Set this to your own email so only you can become the administrator.
+      - key: ADMIN_EMAIL
+        sync: false
+      # Set an invitation code to keep the public URL closed to strangers.
+      - key: REGISTRATION_CODE
+        sync: false
+      # Optional email delivery for "email me a copy"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+    disk:
+      name: tib-data
+      mountPath: /var/data
+      sizeGB: 1
