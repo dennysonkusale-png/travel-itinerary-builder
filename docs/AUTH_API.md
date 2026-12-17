@@ -49,6 +49,16 @@ Upserts. `ownerId` is always set to the caller; the id in the body must match th
 
 ### `DELETE /api/trips/:id` → `{ "ok": true }`
 
+### Social sign-in
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/auth/providers` | `{ providers: [{ id, name, configured }], email: true }` — only configured providers are listed |
+| `GET /api/auth/oauth/:provider/start` | 302 to the provider with PKCE + signed state (404 if that provider is not configured) |
+| `GET/POST /api/auth/oauth/:provider/callback` | Exchanges the code, links or creates the account, then redirects to `#oauth=<token>` (or `#oauth_error=<message>`) |
+
+Supported ids: `google`, `apple`, `facebook`, `linkedin`, `twitter`, `zoho`. Details and console setup: [`SOCIAL-LOGIN.md`](SOCIAL-LOGIN.md).
+
 ### Plans and billing
 
 Every account has a plan: `{ tier: "free" | "pro", limit: 3 | null, since, source }`, returned on `user` everywhere.

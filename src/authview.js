@@ -24,6 +24,16 @@
     screen.innerHTML = renderScreen();
     const first = screen.querySelector('input');
     if (first) setTimeout(function () { first.focus(); }, 120);
+    if (AUTH.mode === 'server' && !AUTH.providersLoaded) {
+      AUTH.providersLoaded = true;
+      APP.API.call('/api/auth/providers').then(function (res) {
+        AUTH.providers = (res.providers || []);
+        if (document.body.classList.contains('auth-locked')) {
+          const s3 = U.byId('auth-screen');
+          if (s3 && !s3.hidden) s3.innerHTML = renderScreen();
+        }
+      }).catch(function () { /* no provider info: the email form still works */ });
+    }
     // keep a private count only (to label the first account as administrator); the
     // list of accounts is never rendered — each person signs in with their own email.
     if (AUTH.mode === 'local') {
@@ -53,6 +63,7 @@
       html += '<div class="banner danger" style="margin-bottom:12px">' + APP.ico('alert') + '<div>' + U.esc(error) + '</div></div>';
     }
 
+    html += providerButtons();
     html += '<div class="tabs" style="width:100%;margin-bottom:14px">' +
       '<button type="button" data-act="auth-tab" data-tab="signin" class="' + (tab === 'signin' ? 'active' : '') + '">Sign in</button>' +
       '<button type="button" data-act="auth-tab" data-tab="create" class="' + (tab === 'create' ? 'active' : '') + '">Create account</button>' +
@@ -68,6 +79,31 @@
       '</p>';
     html += '</div></div>';
     return html;
+  }
+
+  const PROVIDER_MARK = {
+    google: '<span class="pm pm-google">G</span>',
+    apple: '<span class="pm pm-apple">' + APP.ico('apple') + '</span>',
+    facebook: '<span class="pm pm-facebook">f</span>',
+    zoho: '<span class="pm pm-zoho">Z</span>',
+    linkedin: '<span class="pm pm-linkedin">in</span>',
+    twitter: '<span class="pm pm-twitter">X</span>'
+  };
+
+  function providerButtons() {
+    const list = (AUTH.providers || []).filter(function (p) { return p.configured !== false; });
+    if (AUTH.mode !== 'server') {
+      return '<p class="tiny muted" style="margin:0 0 10px">Social sign-in (Google, Apple, Facebook, Zoho) appears when the app runs on your server. On this device you sign in with an email.</p>';
+    }
+    if (!list.length) {
+      return '<p class="tiny muted" style="margin:0 0 10px">Social sign-in is not set up on this server yet — use your email below.</p>';
+    }
+    return '<div class="oauth-list">' + list.map(function (p) {
+      return '<a class="oauth-btn" href="' + U.attr((APP.API && APP.API.base ? APP.API.base : '') + '/api/auth/oauth/' + p.id + '/start') + '">' +
+        (PROVIDER_MARK[p.id] || '<span class="pm">' + U.esc(p.name.slice(0, 1)) + '</span>') +
+        '<span>Continue with ' + U.esc(p.name) + '</span></a>';
+    }).join('') + '</div>' +
+      '<div class="or-divider"><span>or use your email</span></div>';
   }
 
   function signInForm() {

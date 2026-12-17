@@ -7,7 +7,7 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.6.1';
+  APP.version = '3.7.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -357,6 +357,47 @@
   };
 
   /* -------------------------------------------------------------- user trips */
+  /**
+   * The server sends people back with #oauth=<token> (or #oauth_error=<message>).
+   * Read it, sign in, and clean the address bar so the token does not linger.
+   */
+  APP.handleOauthReturn = function () {
+    const hash = location.hash || '';
+    const ok = /#oauth=([^&]+)/.exec(hash);
+    const bad = /#oauth_error=([^&]*)/.exec(hash);
+    if (!ok && !bad) return;
+    const clean = function () {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+    };
+    if (bad) {
+      APP.pendingAuthError = decodeURIComponent(bad[1] || 'Sign-in failed.');
+      clean();
+      return;
+    }
+    const token = decodeURIComponent(ok[1]);
+    clean();
+    APP.oauthPendingToken = token;
+  };
+
+  APP.completeOauthSignIn = async function () {
+    if (!APP.oauthPendingToken) return false;
+    const token = APP.oauthPendingToken;
+    APP.oauthPendingToken = null;
+    API.base = AUTH.serverUrl || '';
+    API.token = token;
+    try {
+      const res = await API.call('/api/auth/me');
+      if (!res || !res.user) throw new Error('Could not complete the sign-in.');
+      await APP.startSession(res.user, token);
+      APP.toast('Signed in with ' + ((res.user.providers || []).join(', ') || 'your account') + '.', 'ok', 4000);
+      return true;
+    } catch (e) {
+      API.token = '';
+      APP.pendingAuthError = e.message;
+      return false;
+    }
+  };
+
   APP.loadUserTrips = async function () {
     const all = await APP.Store.all();
     const uid = AUTH.user ? AUTH.user.id : null;
@@ -577,13 +618,27 @@
     APP.initShell();
     APP.views = APP.views || {};
     return APP.Store.open().then(function () { return AuthDB.open(); }).then(function () {
+      if (APP.handleOauthReturn) APP.handleOauthReturn();
       if (APP.bindAuth) APP.bindAuth();
       return APP.detectServer();
-    }).then(function (det) {
+    }).then(async function (det) {
       AUTH.mode = det.mode;
       if (det.mode === 'server') {
         API.base = det.base;
         AUTH.serverInfo = det.info;
+      }
+      if (AUTH.mode === 'server') {
+        // know which social providers exist before the sign-in screen is drawn
+        try {
+          const res = await APP.API.call('/api/auth/providers');
+          AUTH.providers = res.providers || [];
+          AUTH.providersLoaded = true;
+        } catch (e) { AUTH.providers = []; }
+      }
+      if (APP.oauthPendingToken) {
+        return APP.completeOauthSignIn().then(function (done) {
+          return done ? true : APP.restoreSession();
+        });
       }
       return APP.restoreSession();
     }).then(function (ok) {
@@ -592,7 +647,8 @@
       const st = U.byId('stamp-text');
       if (st) st.textContent = 'Travel Itinerary Builder v' + APP.version + ' · ' + APP.built + ' · ' + (AUTH.mode === 'server' ? 'server accounts' : 'local accounts');
       if (ok) return APP.startSession(AUTH.user);
-      APP.showAuth();
+      APP.showAuth(APP.pendingAuthError || '');
+      APP.pendingAuthError = '';
     }).catch(function (e) {
       console.error(e);
       APP.trips = [];

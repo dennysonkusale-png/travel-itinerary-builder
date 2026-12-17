@@ -51,6 +51,7 @@ To run the demo with real server accounts and sync instead, use the Node server 
 | **Accounts** | Sign-in, per-user trips, administrator dashboard with the account list and an itinerary-updates feed, in-app user manual, per-user default export format, email-an-export |
 | **Collaboration** | Share a trip with friends by email as **can edit** or **can view**; viewers get a read-only app; pending invitations apply when that email signs up; changes sync (server mode polls every 25 s) |
 | **Locations** | Every location field is a picker: type and pick from a dropdown of your trip's places plus 100 built-in destinations, use **my current location**, or drop a pin on the map — coordinates are saved for the map and route estimate |
+| **Sign-in** | Email and password, or Google, Apple, Facebook, LinkedIn, X and Zoho through the server |
 | **Plans** | 3 free itineraries, Pro unlimited — enforced in the app and on the server; unlock by admin grant, licence key or online payment |
 | **Assistant** | Chat and voice: *“add sunrise at Marina Beach tomorrow 6am”*, *“add 500 rupees for lunch”*, *“pack a power bank”*, *“what is planned on day 2”*, *“open budget”*, plus 17 built-in FAQs. Rule-based and on-device — no API key, nothing sent anywhere |
 | **Look and feel** | Light/dark/system, 13 palettes plus custom colours, saved themes, fonts, background photo, text size |
@@ -142,6 +143,18 @@ Open a trip → **Share** (owner only) → add someone by email and pick **Can e
 - No account yet? The invitation is stored and applies the moment that email signs up.
 - Server mode: changes appear for everyone within 25 seconds (the app polls), and the share list lives with the trip.
 - Local mode: sharing works between accounts in the same browser; for friends on other devices, use the server.
+
+## Sign in with Google, Apple, Facebook, LinkedIn, X or Zoho
+
+On the server version the sign-in screen offers the providers you have configured, plus email:
+
+- Standard OAuth 2.0 authorisation-code flow with **PKCE**, a signed single-use `state`, and the session token returned in the URL fragment (then stripped).
+- Accounts are matched by **verified email**, so signing in with Google on an address that already exists links the provider to that account instead of creating a duplicate — your trips are all there.
+- New accounts land on the Free plan; disabled accounts are refused; unverified emails are refused.
+- X never shares an email, so that account is created with a placeholder address the person can replace in Settings.
+- Buttons appear only for providers you have configured — no dead buttons. In local mode (no server) you sign in with an email.
+
+Setup for each provider — consoles, scopes, redirect URIs, Apple's key file — is in [`docs/SOCIAL-LOGIN.md`](docs/SOCIAL-LOGIN.md).
 
 ## Plans: 3 free itineraries, Pro for unlimited
 

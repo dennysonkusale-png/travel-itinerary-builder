@@ -747,6 +747,24 @@ body.readonly [data-act="quick-cat"],
 body.readonly [data-act="sort-day"],
 body.readonly [data-act="estimate-route"]{display:none!important}
 body.readonly .card:has(.quick-add){display:none!important}
+.pm-linkedin{background:#0a66c2;color:#fff;font-size:.62rem;font-weight:800}
+.pm-twitter{background:#000;color:#fff}
+
+/* social sign-in */
+.oauth-list{display:flex;flex-direction:column;gap:8px;margin-bottom:6px}
+.oauth-btn{display:flex;align-items:center;gap:10px;justify-content:center;position:relative;
+  padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);
+  color:var(--text);text-decoration:none;font-weight:600;font-size:.88rem}
+.oauth-btn:hover{border-color:color-mix(in srgb, var(--accent) 40%, var(--line));background:var(--panel-2)}
+.pm{position:absolute;left:12px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-weight:800;font-size:.8rem;line-height:1}
+.pm svg{width:14px;height:14px}
+.pm-google{background:#fff;border:1px solid #dadce0;color:#4285f4}
+.pm-apple{background:#000;color:#fff}
+.pm-facebook{background:#1877f2;color:#fff}
+.pm-zoho{background:#e42527;color:#fff}
+.or-divider{display:flex;align-items:center;gap:10px;margin:12px 0 10px;color:var(--muted);font-size:.75rem}
+.or-divider::before,.or-divider::after{content:'';flex:1;height:1px;background:var(--line)}
 
 </style>
 </head>
@@ -845,7 +863,11 @@ body.readonly .card:has(.quick-add){display:none!important}
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-9 9"/>',
     bell: '<path d="M18 16V11a6 6 0 1 0-12 0v5l-2 3h16z"/><path d="M10 22h4"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
+    apple: '<path d="M15.6 12.4c0-1.9 1.5-2.8 1.6-2.9-.9-1.3-2.3-1.5-2.8-1.5-1.2-.1-2.3.7-2.9.7-.6 0-1.5-.7-2.5-.7-1.3 0-2.5.8-3.1 1.9-1.3 2.3-.3 5.7 1 7.6.6.9 1.4 1.9 2.4 1.9s1.4-.6 2.6-.6 1.5.6 2.5.6 1.7-.9 2.3-1.8c.7-1 1-2 1-2.1-.1 0-2.1-.8-2.1-3.1z"/><path d="M13.8 6.5c.5-.6.9-1.5.8-2.4-.8 0-1.7.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.7-.5 2.3-1.2z"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
+    apple: '<path d="M15.6 12.4c0-1.9 1.5-2.8 1.6-2.9-.9-1.3-2.3-1.5-2.8-1.5-1.2-.1-2.3.7-2.9.7-.6 0-1.5-.7-2.5-.7-1.3 0-2.5.8-3.1 1.9-1.3 2.3-.3 5.7 1 7.6.6.9 1.4 1.9 2.4 1.9s1.4-.6 2.6-.6 1.5.6 2.5.6 1.7-.9 2.3-1.8c.7-1 1-2 1-2.1-.1 0-2.1-.8-2.1-3.1z"/><path d="M13.8 6.5c.5-.6.9-1.5.8-2.4-.8 0-1.7.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.7-.5 2.3-1.2z"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -2757,7 +2779,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.6.1';
+  APP.version = '3.7.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -3107,6 +3129,47 @@ body.readonly .card:has(.quick-add){display:none!important}
   };
 
   /* -------------------------------------------------------------- user trips */
+  /**
+   * The server sends people back with #oauth=<token> (or #oauth_error=<message>).
+   * Read it, sign in, and clean the address bar so the token does not linger.
+   */
+  APP.handleOauthReturn = function () {
+    const hash = location.hash || '';
+    const ok = /#oauth=([^&]+)/.exec(hash);
+    const bad = /#oauth_error=([^&]*)/.exec(hash);
+    if (!ok && !bad) return;
+    const clean = function () {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+    };
+    if (bad) {
+      APP.pendingAuthError = decodeURIComponent(bad[1] || 'Sign-in failed.');
+      clean();
+      return;
+    }
+    const token = decodeURIComponent(ok[1]);
+    clean();
+    APP.oauthPendingToken = token;
+  };
+
+  APP.completeOauthSignIn = async function () {
+    if (!APP.oauthPendingToken) return false;
+    const token = APP.oauthPendingToken;
+    APP.oauthPendingToken = null;
+    API.base = AUTH.serverUrl || '';
+    API.token = token;
+    try {
+      const res = await API.call('/api/auth/me');
+      if (!res || !res.user) throw new Error('Could not complete the sign-in.');
+      await APP.startSession(res.user, token);
+      APP.toast('Signed in with ' + ((res.user.providers || []).join(', ') || 'your account') + '.', 'ok', 4000);
+      return true;
+    } catch (e) {
+      API.token = '';
+      APP.pendingAuthError = e.message;
+      return false;
+    }
+  };
+
   APP.loadUserTrips = async function () {
     const all = await APP.Store.all();
     const uid = AUTH.user ? AUTH.user.id : null;
@@ -3327,13 +3390,27 @@ body.readonly .card:has(.quick-add){display:none!important}
     APP.initShell();
     APP.views = APP.views || {};
     return APP.Store.open().then(function () { return AuthDB.open(); }).then(function () {
+      if (APP.handleOauthReturn) APP.handleOauthReturn();
       if (APP.bindAuth) APP.bindAuth();
       return APP.detectServer();
-    }).then(function (det) {
+    }).then(async function (det) {
       AUTH.mode = det.mode;
       if (det.mode === 'server') {
         API.base = det.base;
         AUTH.serverInfo = det.info;
+      }
+      if (AUTH.mode === 'server') {
+        // know which social providers exist before the sign-in screen is drawn
+        try {
+          const res = await APP.API.call('/api/auth/providers');
+          AUTH.providers = res.providers || [];
+          AUTH.providersLoaded = true;
+        } catch (e) { AUTH.providers = []; }
+      }
+      if (APP.oauthPendingToken) {
+        return APP.completeOauthSignIn().then(function (done) {
+          return done ? true : APP.restoreSession();
+        });
       }
       return APP.restoreSession();
     }).then(function (ok) {
@@ -3342,7 +3419,8 @@ body.readonly .card:has(.quick-add){display:none!important}
       const st = U.byId('stamp-text');
       if (st) st.textContent = 'Travel Itinerary Builder v' + APP.version + ' · ' + APP.built + ' · ' + (AUTH.mode === 'server' ? 'server accounts' : 'local accounts');
       if (ok) return APP.startSession(AUTH.user);
-      APP.showAuth();
+      APP.showAuth(APP.pendingAuthError || '');
+      APP.pendingAuthError = '';
     }).catch(function (e) {
       console.error(e);
       APP.trips = [];
@@ -11851,6 +11929,16 @@ body.readonly .card:has(.quick-add){display:none!important}
     screen.innerHTML = renderScreen();
     const first = screen.querySelector('input');
     if (first) setTimeout(function () { first.focus(); }, 120);
+    if (AUTH.mode === 'server' && !AUTH.providersLoaded) {
+      AUTH.providersLoaded = true;
+      APP.API.call('/api/auth/providers').then(function (res) {
+        AUTH.providers = (res.providers || []);
+        if (document.body.classList.contains('auth-locked')) {
+          const s3 = U.byId('auth-screen');
+          if (s3 && !s3.hidden) s3.innerHTML = renderScreen();
+        }
+      }).catch(function () { /* no provider info: the email form still works */ });
+    }
     // keep a private count only (to label the first account as administrator); the
     // list of accounts is never rendered — each person signs in with their own email.
     if (AUTH.mode === 'local') {
@@ -11880,6 +11968,7 @@ body.readonly .card:has(.quick-add){display:none!important}
       html += '<div class="banner danger" style="margin-bottom:12px">' + APP.ico('alert') + '<div>' + U.esc(error) + '</div></div>';
     }
 
+    html += providerButtons();
     html += '<div class="tabs" style="width:100%;margin-bottom:14px">' +
       '<button type="button" data-act="auth-tab" data-tab="signin" class="' + (tab === 'signin' ? 'active' : '') + '">Sign in</button>' +
       '<button type="button" data-act="auth-tab" data-tab="create" class="' + (tab === 'create' ? 'active' : '') + '">Create account</button>' +
@@ -11895,6 +11984,31 @@ body.readonly .card:has(.quick-add){display:none!important}
       '</p>';
     html += '</div></div>';
     return html;
+  }
+
+  const PROVIDER_MARK = {
+    google: '<span class="pm pm-google">G</span>',
+    apple: '<span class="pm pm-apple">' + APP.ico('apple') + '</span>',
+    facebook: '<span class="pm pm-facebook">f</span>',
+    zoho: '<span class="pm pm-zoho">Z</span>',
+    linkedin: '<span class="pm pm-linkedin">in</span>',
+    twitter: '<span class="pm pm-twitter">X</span>'
+  };
+
+  function providerButtons() {
+    const list = (AUTH.providers || []).filter(function (p) { return p.configured !== false; });
+    if (AUTH.mode !== 'server') {
+      return '<p class="tiny muted" style="margin:0 0 10px">Social sign-in (Google, Apple, Facebook, Zoho) appears when the app runs on your server. On this device you sign in with an email.</p>';
+    }
+    if (!list.length) {
+      return '<p class="tiny muted" style="margin:0 0 10px">Social sign-in is not set up on this server yet — use your email below.</p>';
+    }
+    return '<div class="oauth-list">' + list.map(function (p) {
+      return '<a class="oauth-btn" href="' + U.attr((APP.API && APP.API.base ? APP.API.base : '') + '/api/auth/oauth/' + p.id + '/start') + '">' +
+        (PROVIDER_MARK[p.id] || '<span class="pm">' + U.esc(p.name.slice(0, 1)) + '</span>') +
+        '<span>Continue with ' + U.esc(p.name) + '</span></a>';
+    }).join('') + '</div>' +
+      '<div class="or-divider"><span>or use your email</span></div>';
   }
 
   function signInForm() {

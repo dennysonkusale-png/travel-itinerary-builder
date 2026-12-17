@@ -731,3 +731,21 @@ body.readonly [data-act="quick-cat"],
 body.readonly [data-act="sort-day"],
 body.readonly [data-act="estimate-route"]{display:none!important}
 body.readonly .card:has(.quick-add){display:none!important}
+.pm-linkedin{background:#0a66c2;color:#fff;font-size:.62rem;font-weight:800}
+.pm-twitter{background:#000;color:#fff}
+
+/* social sign-in */
+.oauth-list{display:flex;flex-direction:column;gap:8px;margin-bottom:6px}
+.oauth-btn{display:flex;align-items:center;gap:10px;justify-content:center;position:relative;
+  padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel);
+  color:var(--text);text-decoration:none;font-weight:600;font-size:.88rem}
+.oauth-btn:hover{border-color:color-mix(in srgb, var(--accent) 40%, var(--line));background:var(--panel-2)}
+.pm{position:absolute;left:12px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-weight:800;font-size:.8rem;line-height:1}
+.pm svg{width:14px;height:14px}
+.pm-google{background:#fff;border:1px solid #dadce0;color:#4285f4}
+.pm-apple{background:#000;color:#fff}
+.pm-facebook{background:#1877f2;color:#fff}
+.pm-zoho{background:#e42527;color:#fff}
+.or-divider{display:flex;align-items:center;gap:10px;margin:12px 0 10px;color:var(--muted);font-size:.75rem}
+.or-divider::before,.or-divider::after{content:'';flex:1;height:1px;background:var(--line)}

@@ -14,5 +14,34 @@
     "user": "",
     "pass": "",
     "from": "Travel Planner <no-reply@example.com>"
+  },
+  "publicUrl": "",
+  "oauth": {
+    "google": {
+      "clientId": "",
+      "clientSecret": ""
+    },
+    "apple": {
+      "clientId": "",
+      "teamId": "",
+      "keyId": "",
+      "privateKey": ""
+    },
+    "facebook": {
+      "clientId": "",
+      "clientSecret": ""
+    },
+    "linkedin": {
+      "clientId": "",
+      "clientSecret": ""
+    },
+    "twitter": {
+      "clientId": "",
+      "clientSecret": ""
+    },
+    "zoho": {
+      "clientId": "",
+      "clientSecret": ""
+    }
   }
 }

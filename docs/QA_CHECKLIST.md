@@ -140,6 +140,17 @@
 | 93 | A viewer gets no edit buttons, quick-add panel or sorting controls | Pass |
 | 94 | Import reports per-trip failures instead of a single generic error | Pass |
 
+### Social sign-in (v3.7.0)
+| # | Check | Result |
+|---|---|---|
+| 95 | `/api/auth/providers` lists only the providers with a client id and secret | Pass |
+| 96 | The sign-in screen shows a button per configured provider plus the email form | Pass |
+| 97 | Unknown or unconfigured provider returns 404 instead of a broken redirect | Pass |
+| 98 | Forged or expired `state` is refused with a clear message | Pass |
+| 99 | Full browser round-trip: Google button → provider → back → signed in, token stripped from the URL | Pass |
+| 100 | PKCE verified by the provider (a wrong verifier fails the exchange) | Pass |
+| 101 | The provider is recorded on the account; signing in again reuses it instead of duplicating | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

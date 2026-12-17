@@ -42,6 +42,8 @@ function loadConfig() {
     freeTripLimit: Number(cfg.freeTripLimit || process.env.FREE_TRIP_LIMIT || 3),
     planPrice: Number(cfg.planPrice || process.env.PLAN_PRICE || 499),
     planCurrency: String(cfg.planCurrency || process.env.PLAN_CURRENCY || 'INR'),
+    publicUrl: String(cfg.publicUrl || process.env.PUBLIC_URL || ''),
+    oauth: (cfg.oauth || {}),
     payments: {
       provider: String((cfg.payments && cfg.payments.provider) || process.env.PAYMENTS_PROVIDER || ''),
       keyId: String((cfg.payments && cfg.payments.keyId) || process.env.PAYMENTS_KEY_ID || ''),
@@ -118,6 +120,214 @@ function scryptHash(password, saltHex) {
   return { hash: hash.toString('hex'), salt: salt.toString('hex') };
 }
 
+/* ------------------------------------------------------------ social sign-in
+   Standard OAuth 2.0 authorisation-code flow with PKCE. Each provider is only
+   offered when its client id and secret are configured; nothing is shown
+   otherwise, so there are no dead buttons. */
+const OAUTH_PRESETS = {
+  google: {
+    name: 'Google',
+    authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: 'https://oauth2.googleapis.com/token',
+    userUrl: 'https://openidconnect.googleapis.com/v1/userinfo',
+    scope: 'openid email profile',
+    idField: 'sub', emailField: 'email', nameField: 'name', verifiedField: 'email_verified'
+  },
+  apple: {
+    name: 'Apple',
+    authUrl: 'https://appleid.apple.com/auth/authorize',
+    tokenUrl: 'https://appleid.apple.com/auth/token',
+    scope: 'name email',
+    idToken: true,
+    formPost: true
+  },
+  facebook: {
+    name: 'Facebook',
+    authUrl: 'https://www.facebook.com/v19.0/dialog/oauth',
+    tokenUrl: 'https://graph.facebook.com/v19.0/oauth/access_token',
+    userUrl: 'https://graph.facebook.com/me?fields=id,name,email',
+    scope: 'email public_profile',
+    idField: 'id', emailField: 'email', nameField: 'name'
+  },
+  linkedin: {
+    name: 'LinkedIn',
+    authUrl: 'https://www.linkedin.com/oauth/v2/authorization',
+    tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken',
+    userUrl: 'https://api.linkedin.com/v2/userinfo',
+    scope: 'openid profile email',
+    idField: 'sub', emailField: 'email', nameField: 'name', verifiedField: 'email_verified'
+  },
+  twitter: {
+    name: 'X (Twitter)',
+    authUrl: 'https://twitter.com/i/oauth2/authorize',
+    tokenUrl: 'https://api.twitter.com/2/oauth2/token',
+    userUrl: 'https://api.twitter.com/2/users/me?user.fields=name,username',
+    scope: 'users.read tweet.read',
+    idField: 'id', nameField: 'name', wrap: 'data',
+    noEmail: true            // X never shares an email address
+  },
+  zoho: {
+    name: 'Zoho',
+    authUrl: 'https://accounts.zoho.in/oauth/v2/auth',
+    tokenUrl: 'https://accounts.zoho.in/oauth/v2/token',
+    userUrl: 'https://accounts.zoho.in/oauth/user/info',
+    scope: 'AaaServer.profile.Read',
+    idField: 'ZUID', emailField: 'Email', nameField: 'Display_Name'
+  }
+};
+
+const pendingFlows = new Map();   // state -> { provider, verifier, created, redirect }
+
+function providerConfig(id) {
+  const preset = OAUTH_PRESETS[id];
+  if (!preset) return null;
+  const cfg = (CONFIG.oauth && CONFIG.oauth[id]) || {};
+  const clientId = cfg.clientId || '';
+  const clientSecret = cfg.clientSecret || '';
+  if (!clientId || (!clientSecret && id !== 'apple')) return null;
+  if (id === 'apple' && !cfg.privateKey) return null;
+  return Object.assign({}, preset, cfg, { id: id, clientId: clientId, clientSecret: clientSecret });
+}
+
+function configuredProviders() {
+  return Object.keys(OAUTH_PRESETS)
+    .map((id) => ({ id: id, name: OAUTH_PRESETS[id].name, configured: !!providerConfig(id) }))
+    .filter((p) => p.configured);
+}
+
+function baseUrlOf(req) {
+  if (CONFIG.publicUrl) return CONFIG.publicUrl.replace(/\/$/, '');
+  const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0];
+  return proto + '://' + (req.headers.host || 'localhost');
+}
+
+function oauthState(payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+  return body + '.' + sig;
+}
+
+function readOauthState(state) {
+  if (!state || typeof state !== 'string' || state.indexOf('.') < 0) return null;
+  const [body, sig] = state.split('.');
+  const expect = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+  if (!safeEqual(expect, sig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!parsed.exp || parsed.exp < Date.now()) return null;
+    return parsed;
+  } catch (e) { return null; }
+}
+
+function pkcePair() {
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  return { verifier: verifier, challenge: challenge };
+}
+
+function appleClientSecret(cfg) {
+  // ES256 JWT signed with the .p8 key from the Apple developer console
+  const header = { alg: 'ES256', kid: cfg.keyId, typ: 'JWT' };
+  const now = Math.floor(Date.now() / 1000);
+  const payload = {
+    iss: cfg.teamId, iat: now, exp: now + 60 * 5,
+    aud: 'https://appleid.apple.com', sub: cfg.clientId
+  };
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const signingInput = enc(header) + '.' + enc(payload);
+  const key = crypto.createPrivateKey(cfg.privateKey);
+  const sig = crypto.sign('sha256', Buffer.from(signingInput), { key: key, dsaEncoding: 'ieee-p1363' });
+  return signingInput + '.' + sig.toString('base64url');
+}
+
+async function httpPostForm(urlStr, form) {
+  const body = new URLSearchParams(form).toString();
+  const u = new URL(urlStr);
+  const client = u.protocol === 'http:' ? http : https;
+  return new Promise((resolve, reject) => {
+    const req2 = client.request({
+      hostname: u.hostname, port: u.port || (u.protocol === 'http:' ? 80 : 443),
+      path: u.pathname + u.search, method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(body),
+        Accept: 'application/json'
+      }
+    }, (res2) => {
+      let raw = '';
+      res2.on('data', (d) => { raw += d; });
+      res2.on('end', () => {
+        try { resolve({ status: res2.statusCode, json: JSON.parse(raw) }); }
+        catch (e) { reject(new Error('Provider returned: ' + raw.slice(0, 200))); }
+      });
+    });
+    req2.on('error', reject);
+    req2.write(body);
+    req2.end();
+  });
+}
+
+async function httpGetJSON(urlStr, token) {
+  const u = new URL(urlStr);
+  const client = u.protocol === 'http:' ? http : https;
+  return new Promise((resolve, reject) => {
+    const req2 = client.request({
+      hostname: u.hostname, port: u.port || (u.protocol === 'http:' ? 80 : 443),
+      path: u.pathname + u.search, method: 'GET',
+      headers: Object.assign({ Accept: 'application/json' },
+        token ? { Authorization: 'Bearer ' + token } : {})
+    }, (res2) => {
+      let raw = '';
+      res2.on('data', (d) => { raw += d; });
+      res2.on('end', () => {
+        try { resolve(JSON.parse(raw)); } catch (e) { reject(new Error('Provider returned: ' + raw.slice(0, 200))); }
+      });
+    });
+    req2.on('error', reject);
+    req2.end();
+  });
+}
+
+/** Find or create the account behind a verified provider identity. */
+async function upsertOauthUser(provider, profile) {
+  let email = String(profile.email || '').trim().toLowerCase();
+  const name = String(profile.name || '').trim() || (email ? email.split('@')[0] : provider + ' user');
+  const cfg = OAUTH_PRESETS[provider] || {};
+  if (!email) {
+    if (!cfg.noEmail) {
+      throw Object.assign(new Error('That ' + provider + ' account did not share an email address, so it cannot be used to sign in.'),
+        { status: 400 });
+    }
+    // X never shares an email: give the account a placeholder it can replace in
+    // Settings, and keep it unique per provider id
+    email = provider + '_' + String(profile.id).replace(/[^a-zA-Z0-9]/g, '') + '@users.local';
+  }
+  const users = await readUsers();
+  let user = users.find((u) => u.email === email);
+  if (user) {
+    if (user.disabled) throw Object.assign(new Error('This account has been disabled by the administrator.'), { status: 403 });
+    user.oauth = Object.assign({}, user.oauth, { [provider]: profile.id });
+    user.lastLoginAt = nowISO();
+    await withLock(() => writeUsers(users));
+    return user;
+  }
+  const created = {
+    id: uid('usr'),
+    name: name,
+    email: email,
+    role: (users.length === 0 || email === CONFIG.adminEmail) ? 'admin' : 'member',
+    hash: '', salt: '', hasPassword: false,
+    defaultFormat: 'pdf', emailOnExport: false,
+    createdAt: nowISO(), lastLoginAt: nowISO(), disabled: false,
+    plan: { tier: 'free', since: nowISO(), source: 'default' },
+    oauth: { [provider]: profile.id }
+  };
+  users.push(created);
+  await withLock(() => writeUsers(users));
+  log('registered via ' + provider, email, created.role);
+  return created;
+}
+
 function planOf(u) {
   const p = u && u.plan ? u.plan : {};
   return {
@@ -133,6 +343,7 @@ function publicUser(u) {
     id: u.id, name: u.name, email: u.email, role: u.role,
     defaultFormat: u.defaultFormat || 'pdf', emailOnExport: !!u.emailOnExport,
     plan: planOf(u),
+    providers: Object.keys(u.oauth || {}),
     createdAt: u.createdAt, lastLoginAt: u.lastLoginAt, disabled: !!u.disabled
   };
 }
@@ -517,6 +728,110 @@ async function handleApi(req, res, url) {
   }
 
   /* register */
+  /* social sign-in ------------------------------------------------------- */
+  if (parts[0] === 'auth' && parts[1] === 'providers' && method === 'GET') {
+    return sendJSON(res, 200, {
+      providers: configuredProviders(),
+      email: true
+    });
+  }
+
+  if (parts[0] === 'auth' && parts[1] === 'oauth' && parts[3] === 'start' && method === 'GET') {
+    const provider = parts[2];
+    const cfg = providerConfig(provider);
+    if (!cfg) return sendJSON(res, 404, { error: 'That sign-in provider is not enabled on this server.' });
+    const redirectTo = String(url.searchParams.get('redirect') || '/').slice(0, 200);
+    const state = crypto.randomBytes(16).toString('base64url');
+    const pkce = pkcePair();
+    pendingFlows.set(state, { provider: provider, verifier: pkce.verifier, created: Date.now(), redirect: redirectTo });
+    setTimeout(() => pendingFlows.delete(state), 10 * 60 * 1000);
+
+    const params = new URLSearchParams({
+      client_id: cfg.clientId,
+      redirect_uri: baseUrlOf(req) + '/api/auth/oauth/' + provider + '/callback',
+      response_type: 'code',
+      scope: cfg.scope,
+      state: state,
+      code_challenge: pkce.challenge,
+      code_challenge_method: 'S256'
+    });
+    if (cfg.formPost) params.set('response_mode', 'form_post');
+    if (provider === 'google') params.set('access_type', 'online'), params.set('prompt', 'select_account');
+    if (provider === 'apple') params.set('response_mode', 'form_post');
+    res.writeHead(302, { Location: cfg.authUrl + '?' + params.toString(), 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+
+  if (parts[0] === 'auth' && parts[1] === 'oauth' && parts[3] === 'callback') {
+    const provider = parts[2];
+    const cfg = providerConfig(provider);
+    if (!cfg) return sendJSON(res, 404, { error: 'That sign-in provider is not enabled on this server.' });
+
+    let params = url.searchParams;
+    if (method === 'POST') {
+      // Apple posts the result back as a form
+      const raw = await new Promise((resolve) => {
+        let body = '';
+        req.on('data', (d) => { body += d; if (body.length > 1e5) req.destroy(); });
+        req.on('end', () => resolve(body));
+      });
+      params = new URLSearchParams(raw);
+    }
+    const code = params.get('code');
+    const state = params.get('state');
+    const flow = state && pendingFlows.get(state);
+    if (!code || !flow || flow.provider !== provider) {
+      res.writeHead(302, { Location: '/#oauth_error=' + encodeURIComponent('That sign-in attempt expired. Please try again.') });
+      return res.end();
+    }
+    pendingFlows.delete(state);
+
+    try {
+      const form = {
+        grant_type: 'authorization_code',
+        code: code,
+        redirect_uri: baseUrlOf(req) + '/api/auth/oauth/' + provider + '/callback',
+        client_id: cfg.clientId,
+        code_verifier: flow.verifier
+      };
+      if (provider === 'apple') form.client_secret = appleClientSecret(cfg);
+      else form.client_secret = cfg.clientSecret;
+
+      const tokenRes = await httpPostForm(cfg.tokenUrl, form);
+      if (tokenRes.status >= 400 || !tokenRes.json.access_token) {
+        throw new Error((tokenRes.json && (tokenRes.json.error_description || tokenRes.json.error)) || 'Token exchange failed');
+      }
+      const accessToken = tokenRes.json.access_token;
+
+      let profile;
+      if (cfg.idToken && tokenRes.json.id_token) {
+        const claims = JSON.parse(Buffer.from(tokenRes.json.id_token.split('.')[1], 'base64url').toString('utf8'));
+        profile = { id: claims.sub, email: claims.email, name: claims.name || claims.email, verified: claims.email_verified };
+      } else {
+        const raw = await httpGetJSON(cfg.userUrl, accessToken);
+        const info = (cfg.wrap && raw[cfg.wrap]) ? raw[cfg.wrap] : raw;
+        profile = {
+          id: String(info[cfg.idField] || info.sub || info.id || ''),
+          email: (cfg.emailField ? info[cfg.emailField] : info.email) || '',
+          name: info[cfg.nameField] || info.name || info.username || '',
+          verified: cfg.verifiedField ? info[cfg.verifiedField] : undefined
+        };
+      }
+      if (!profile.id) throw new Error('The provider did not return an account id.');
+      if (profile.verified === false) throw new Error('That email address is not verified with ' + cfg.name + '.');
+
+      const user = await upsertOauthUser(provider, profile);
+      const token = signToken(user);
+      // the token travels in the fragment so it is never sent to a server or logged
+      res.writeHead(302, { Location: (flow.redirect || '/') + '#oauth=' + encodeURIComponent(token), 'Cache-Control': 'no-store' });
+      return res.end();
+    } catch (e) {
+      log('oauth failed', provider, (e && (e.stack || e.message)) || String(e));
+      res.writeHead(302, { Location: '/#oauth_error=' + encodeURIComponent(e.message || 'Sign-in failed') });
+      return res.end();
+    }
+  }
+
   if (parts[0] === 'auth' && parts[1] === 'register' && method === 'POST') {
     if (!rateLimit('reg:' + ip, 10, 10 * 60 * 1000)) {
       return sendJSON(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
