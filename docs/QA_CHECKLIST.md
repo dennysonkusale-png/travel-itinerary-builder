@@ -131,6 +131,15 @@
 | 88 | Server: checkout returns 501 with a clear message when payments are unconfigured | Pass |
 | 89 | Server: members cannot issue keys (403); admin list shows each plan | Pass |
 
+### Import ownership and read-only rendering (v3.6.1)
+| # | Check | Result |
+|---|---|---|
+| 90 | A backup exported by one account, imported by another, is owned by the importer | Pass |
+| 91 | Imported activities render with their titles, times and edit controls | Pass |
+| 92 | A viewer of a shared trip sees the activity cards (previously only the timeline dots) | Pass |
+| 93 | A viewer gets no edit buttons, quick-add panel or sorting controls | Pass |
+| 94 | Import reports per-trip failures instead of a single generic error | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

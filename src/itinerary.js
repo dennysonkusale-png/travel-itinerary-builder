@@ -497,6 +497,9 @@
     APP.activityForm(day);
   };
   APP.actions['edit-activity'] = function (el, e) {
+    if (APP.canEdit && !APP.canEdit(APP.activeTrip())) {
+      return APP.toast('This trip is shared with you as a viewer — ask the owner for edit access.', '', 5000);
+    }
     if (e) e.stopPropagation();
     APP.activityForm(el.dataset.day, el.dataset.id);
   };

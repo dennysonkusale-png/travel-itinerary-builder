@@ -746,30 +746,57 @@
   };
 
   IO.applyImport = async function (trips, policy) {
-    const summary = { added: 0, replaced: 0, merged: 0, skipped: 0, copied: 0 };
+    const summary = { added: 0, replaced: 0, merged: 0, skipped: 0, copied: 0, failed: 0, errors: [] };
+    const me = APP.AUTH && APP.AUTH.user ? APP.AUTH.user.id : null;
+    /**
+     * A restored backup was written by another account (or before accounts
+     * existed), so it must belong to whoever imports it — otherwise the app
+     * treats it as somebody else's trip and opens it read-only.
+     */
+    const adopt = function (trip) {
+      if (!trip) return trip;
+      if (!trip.ownerId || trip.ownerId !== me) {
+        trip.ownerId = me;
+        trip.ownerName = (APP.AUTH.user && APP.AUTH.user.name) || '';
+        // members kept from another device would no longer be meaningful
+        if (!Array.isArray(trip.members)) trip.members = [];
+      }
+      return trip;
+    };
+    const save = async function (trip) {
+      try {
+        const ok = await APP.saveTrip(trip, true);
+        if (ok === false) throw new Error('could not be saved');
+        return true;
+      } catch (e) {
+        summary.failed++;
+        summary.errors.push((trip.title || trip.id || 'trip') + ': ' + e.message);
+        return false;
+      }
+    };
     for (const t of trips) {
+      adopt(t);
       const existingIdx = (APP.trips || []).findIndex(function (x) {
         return x.id === t.id || ((x.title || '').toLowerCase() === (t.title || '').toLowerCase() && x.departDate === t.departDate);
       });
       if (existingIdx === -1) {
         APP.trips.push(t);
-        await APP.saveTrip(t, true);
-        summary.added++;
+        if (await save(t)) summary.added++;
         continue;
       }
       if (policy === 'skip') { summary.skipped++; continue; }
       if (policy === 'keep-both') {
         const copy = APP.reid(t);
         copy.title = t.title + ' (imported)';
+        adopt(copy);
         APP.trips.push(copy);
-        await APP.saveTrip(copy, true);
-        summary.copied++;
+        if (await save(copy)) summary.copied++;
         continue;
       }
       if (policy === 'replace') {
+        adopt(t);
         APP.trips[existingIdx] = t;
-        await APP.saveTrip(t, true);
-        summary.replaced++;
+        if (await save(t)) summary.replaced++;
         continue;
       }
       // merge
@@ -816,9 +843,9 @@
       });
       merged.days.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       merged.title = target.title || t.title;
+      adopt(merged);
       APP.trips[existingIdx] = merged;
-      await APP.saveTrip(merged, true);
-      summary.merged++;
+      if (await save(merged)) summary.merged++;
     }
     APP.trips.sort(function (a, b) { return (a.departDate || '') < (b.departDate || '') ? 1 : -1; });
     return summary;

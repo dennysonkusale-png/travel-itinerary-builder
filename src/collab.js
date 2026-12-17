@@ -16,7 +16,11 @@
   };
   APP.canEdit = function (trip) {
     const r = APP.roleOf(trip);
-    return r === 'owner' || r === 'editor';
+    if (r === 'owner' || r === 'editor') return true;
+    // a restored trip whose owner is not an account here still belongs to the
+    // person holding it: never lock someone out of their own data
+    if (!r && trip && AUTH.user && !trip.ownerId) return true;
+    return false;
   };
   APP.isViewer = function (trip) { return APP.roleOf(trip) === 'viewer'; };
   APP.isSharedWithMe = function (trip) {

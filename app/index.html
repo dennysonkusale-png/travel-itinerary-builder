@@ -667,7 +667,7 @@ body.readonly .fab,
 body.readonly .qa-grid,
 body.readonly [data-act^="add-"],
 body.readonly [data-act^="new-"],
-body.readonly [data-act^="edit-"],
+body.readonly [data-act^="edit-"]:not(.tl-card):not(.item):not(.trip-card),
 body.readonly [data-act^="del-"],
 body.readonly [data-act^="dup-"],
 body.readonly [data-act^="toggle-"],
@@ -736,6 +736,17 @@ body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
 .plan-list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:5px}
 .plan-list li{font-size:.82rem;display:flex;gap:7px;align-items:flex-start}
 .plan-list li::before{content:'✓';color:var(--ok);font-weight:800}
+
+/* read-only: the actions column is nothing but edit controls */
+body.readonly .tl-actions{display:none!important}
+body.readonly .tl-card{cursor:default}
+
+/* read-only: hide the quick-add panel and time-sorting, keep everything readable */
+body.readonly .quick-add,
+body.readonly [data-act="quick-cat"],
+body.readonly [data-act="sort-day"],
+body.readonly [data-act="estimate-route"]{display:none!important}
+body.readonly .card:has(.quick-add){display:none!important}
 
 </style>
 </head>
@@ -2746,7 +2757,7 @@ body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.6.0';
+  APP.version = '3.6.1';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -4399,6 +4410,9 @@ body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
     APP.activityForm(day);
   };
   APP.actions['edit-activity'] = function (el, e) {
+    if (APP.canEdit && !APP.canEdit(APP.activeTrip())) {
+      return APP.toast('This trip is shared with you as a viewer — ask the owner for edit access.', '', 5000);
+    }
     if (e) e.stopPropagation();
     APP.activityForm(el.dataset.day, el.dataset.id);
   };
@@ -9150,30 +9164,57 @@ body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
   };
 
   IO.applyImport = async function (trips, policy) {
-    const summary = { added: 0, replaced: 0, merged: 0, skipped: 0, copied: 0 };
+    const summary = { added: 0, replaced: 0, merged: 0, skipped: 0, copied: 0, failed: 0, errors: [] };
+    const me = APP.AUTH && APP.AUTH.user ? APP.AUTH.user.id : null;
+    /**
+     * A restored backup was written by another account (or before accounts
+     * existed), so it must belong to whoever imports it — otherwise the app
+     * treats it as somebody else's trip and opens it read-only.
+     */
+    const adopt = function (trip) {
+      if (!trip) return trip;
+      if (!trip.ownerId || trip.ownerId !== me) {
+        trip.ownerId = me;
+        trip.ownerName = (APP.AUTH.user && APP.AUTH.user.name) || '';
+        // members kept from another device would no longer be meaningful
+        if (!Array.isArray(trip.members)) trip.members = [];
+      }
+      return trip;
+    };
+    const save = async function (trip) {
+      try {
+        const ok = await APP.saveTrip(trip, true);
+        if (ok === false) throw new Error('could not be saved');
+        return true;
+      } catch (e) {
+        summary.failed++;
+        summary.errors.push((trip.title || trip.id || 'trip') + ': ' + e.message);
+        return false;
+      }
+    };
     for (const t of trips) {
+      adopt(t);
       const existingIdx = (APP.trips || []).findIndex(function (x) {
         return x.id === t.id || ((x.title || '').toLowerCase() === (t.title || '').toLowerCase() && x.departDate === t.departDate);
       });
       if (existingIdx === -1) {
         APP.trips.push(t);
-        await APP.saveTrip(t, true);
-        summary.added++;
+        if (await save(t)) summary.added++;
         continue;
       }
       if (policy === 'skip') { summary.skipped++; continue; }
       if (policy === 'keep-both') {
         const copy = APP.reid(t);
         copy.title = t.title + ' (imported)';
+        adopt(copy);
         APP.trips.push(copy);
-        await APP.saveTrip(copy, true);
-        summary.copied++;
+        if (await save(copy)) summary.copied++;
         continue;
       }
       if (policy === 'replace') {
+        adopt(t);
         APP.trips[existingIdx] = t;
-        await APP.saveTrip(t, true);
-        summary.replaced++;
+        if (await save(t)) summary.replaced++;
         continue;
       }
       // merge
@@ -9220,9 +9261,9 @@ body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
       });
       merged.days.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       merged.title = target.title || t.title;
+      adopt(merged);
       APP.trips[existingIdx] = merged;
-      await APP.saveTrip(merged, true);
-      summary.merged++;
+      if (await save(merged)) summary.merged++;
     }
     APP.trips.sort(function (a, b) { return (a.departDate || '') < (b.departDate || '') ? 1 : -1; });
     return summary;
@@ -10724,7 +10765,11 @@ body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
   };
   APP.canEdit = function (trip) {
     const r = APP.roleOf(trip);
-    return r === 'owner' || r === 'editor';
+    if (r === 'owner' || r === 'editor') return true;
+    // a restored trip whose owner is not an account here still belongs to the
+    // person holding it: never lock someone out of their own data
+    if (!r && trip && AUTH.user && !trip.ownerId) return true;
+    return false;
   };
   APP.isViewer = function (trip) { return APP.roleOf(trip) === 'viewer'; };
   APP.isSharedWithMe = function (trip) {
