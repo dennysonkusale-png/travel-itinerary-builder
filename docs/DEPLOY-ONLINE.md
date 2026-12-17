@@ -13,6 +13,8 @@ Decide two things, both set as environment variables:
 | `ADMIN_EMAIL` | Your address. Only this account becomes administrator — without it, whoever registers first does, and on a public URL that could be a stranger. |
 | `REGISTRATION_CODE` | Optional but recommended: a shared word people must type to create an account. Leave it empty for an open demo. |
 
+Optional, to sell Pro: `PAYMENTS_PROVIDER=razorpay`, `PAYMENTS_KEY_ID`, `PAYMENTS_KEY_SECRET`, and `PLAN_PRICE=499` / `PLAN_CURRENCY=INR`. Without these the *Get Pro* button says payment is not set up, and you can still grant Pro from the Admin dashboard or hand out licence keys. `FREE_TRIP_LIMIT` changes the free allowance (default 3).
+
 Optional, for “email me a copy”: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. Without SMTP, emails are written to `data/outbox/*.eml`.
 
 ## Option A — Render (easiest, ~5 minutes)

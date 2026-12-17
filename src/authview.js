@@ -119,6 +119,8 @@
         '<div class="tiny muted">' + (u.role === 'admin' ? 'Administrator' : 'Member') + ' · ' +
         (AUTH.mode === 'server' ? 'server account' : 'local account') + '</div></div></div>' +
         '<div class="stack" style="gap:6px">' +
+          '<button class="btn btn-block" data-m="plan" style="justify-content:space-between">' +
+            '<span>' + APP.ico('star') + ' Plan</span><span>' + (APP.planChip ? APP.planChip() : '') + '</span></button>' +
           '<button class="btn btn-block" data-m="account">' + APP.ico('settings') + ' Account & export settings</button>' +
           '<button class="btn btn-block" data-m="manual">' + APP.ico('file') + ' User manual</button>' +
           (APP.isAdmin() ? '<button class="btn btn-block" data-m="admin">' + APP.ico('users') + ' Admin dashboard</button>' : '') +
@@ -133,7 +135,8 @@
             const k = b.dataset.m;
             close();
             setTimeout(function () {
-              if (k === 'account') APP.accountModal();
+              if (k === 'plan') APP.upgradeModal();
+              else if (k === 'account') APP.accountModal();
               else if (k === 'manual') APP.setRoute('manual');
               else if (k === 'admin') APP.setRoute('admin');
               else if (k === 'io') APP.setRoute('io');

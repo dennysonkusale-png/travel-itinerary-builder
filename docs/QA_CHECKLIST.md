@@ -116,6 +116,21 @@
 | 77 | Web speech transcript is executed as a command | Pass |
 | 78 | Native voice bridge is used when the Android host is present | Pass |
 
+### Plans (v3.6.0)
+| # | Check | Result |
+|---|---|---|
+| 79 | New account starts Free with a 3-itinerary limit | Pass |
+| 80 | Three trips created; the fourth is refused and opens the upgrade dialog | Pass |
+| 81 | Duplicating at the limit is blocked; import beyond the limit is refused with a clear message | Pass |
+| 82 | My Trips shows “3 of 3 free trips” and disables New trip | Pass |
+| 83 | Admin grant lifts the limit immediately | Pass |
+| 84 | Upgrade dialog shows both plans and the key field | Pass |
+| 85 | Server: 4th trip → 402 `LIMIT_REACHED`; editing an existing trip still works | Pass |
+| 86 | Server: admin issues a key, the account redeems it, Pro removes the limit | Pass |
+| 87 | Server: a used key is refused for another account (409); fake keys 404 | Pass |
+| 88 | Server: checkout returns 501 with a clear message when payments are unconfigured | Pass |
+| 89 | Server: members cannot issue keys (403); admin list shows each plan | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

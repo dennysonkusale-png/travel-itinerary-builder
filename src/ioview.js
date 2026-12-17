@@ -394,6 +394,17 @@
     await loadImport(file, pass);
   };
   APP.actions['io-import-apply'] = async function () {
+    // the free plan caps how many itineraries an account can hold
+    const st = APP.importState;
+    if (st && st.trips && APP.plan && !APP.isPro()) {
+      const existing = (APP.trips || []).map(function (t) { return t.id; });
+      const incomingNew = st.trips.filter(function (t) { return existing.indexOf(t.id) === -1; }).length;
+      const remaining = APP.planRemaining();
+      if (incomingNew > remaining) {
+        return APP.toast('This import would add ' + incomingNew + ' itineraries but your free plan has room for ' +
+          remaining + '. Upgrade to Pro, or import fewer trips.', 'err', 8000);
+      }
+    }
     const imp = APP.importState;
     if (!imp || !imp.rows) return;
     const policyEl = U.byId('io-policy');

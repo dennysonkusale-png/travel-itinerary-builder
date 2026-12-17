@@ -7,7 +7,7 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.5.0';
+  APP.version = '3.6.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -235,6 +235,7 @@
       hash: pw.hash, salt: pw.salt, iterations: pw.iterations,
       hasPassword: !!input.password,
       defaultFormat: input.defaultFormat || 'pdf',
+      plan: { tier: 'free', since: new Date().toISOString(), source: 'default' },
       createdAt: new Date().toISOString(),
       lastLoginAt: new Date().toISOString(),
       disabled: false,
@@ -299,6 +300,7 @@
     await APP.loadUserTrips();
     APP.syncPull && APP.syncPull();
     if (APP.startCollabPolling) APP.startCollabPolling();
+    if (APP.refreshPlan) APP.refreshPlan();
     if (APP.pendingExternalFile) {
       const pending = APP.pendingExternalFile;
       APP.pendingExternalFile = null;

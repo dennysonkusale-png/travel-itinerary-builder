@@ -51,6 +51,7 @@ To run the demo with real server accounts and sync instead, use the Node server 
 | **Accounts** | Sign-in, per-user trips, administrator dashboard with the account list and an itinerary-updates feed, in-app user manual, per-user default export format, email-an-export |
 | **Collaboration** | Share a trip with friends by email as **can edit** or **can view**; viewers get a read-only app; pending invitations apply when that email signs up; changes sync (server mode polls every 25 s) |
 | **Locations** | Every location field is a picker: type and pick from a dropdown of your trip's places plus 100 built-in destinations, use **my current location**, or drop a pin on the map — coordinates are saved for the map and route estimate |
+| **Plans** | 3 free itineraries, Pro unlimited — enforced in the app and on the server; unlock by admin grant, licence key or online payment |
 | **Assistant** | Chat and voice: *“add sunrise at Marina Beach tomorrow 6am”*, *“add 500 rupees for lunch”*, *“pack a power bank”*, *“what is planned on day 2”*, *“open budget”*, plus 17 built-in FAQs. Rule-based and on-device — no API key, nothing sent anywhere |
 | **Look and feel** | Light/dark/system, 13 palettes plus custom colours, saved themes, fonts, background photo, text size |
 
@@ -141,6 +142,24 @@ Open a trip → **Share** (owner only) → add someone by email and pick **Can e
 - No account yet? The invitation is stored and applies the moment that email signs up.
 - Server mode: changes appear for everyone within 25 seconds (the app polls), and the share list lives with the trip.
 - Local mode: sharing works between accounts in the same browser; for friends on other devices, use the server.
+
+## Plans: 3 free itineraries, Pro for unlimited
+
+| | Free | Pro |
+|---|---|---|
+| Itineraries | **3** | Unlimited |
+| Planning tools, exports, backups, sharing, assistant | yes | yes |
+| Price | ₹0 | ₹499 once |
+
+The limit is enforced on every path that creates an itinerary — the new-trip form, duplicate, import and the sample trip — and again on the server, so it cannot be bypassed by calling the API directly. Viewers of a shared trip never consume their own allowance, and editing an existing trip is never blocked.
+
+Ways to unlock Pro:
+
+1. **Administrator** — Admin dashboard → the account row → *Give Pro* (works in both local and server mode).
+2. **Licence key** — Admin dashboard → *Licence key* creates a one-time `TIB-PRO-…` key; the person redeems it under **Plan → Already have a licence key**. Keys are single-use and stored in `data/licences.json`.
+3. **Online payment** — if `payments.provider`, `payments.keyId` and `payments.keySecret` (Razorpay) are set on the server, the *Get Pro* button opens a real checkout, and the server verifies the payment signature before upgrading the account. Without those keys the button explains that payment is not configured.
+
+The plan lives on the account (`user.plan`), so it applies to every device that signs in — including any future native app built on the same API.
 
 ## Put it online
 

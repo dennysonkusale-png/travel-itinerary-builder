@@ -413,7 +413,8 @@
           return '<option value="' + o[0] + '"' + (f.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
         }).join('') +
       '</select>' +
-      '<button class="btn btn-primary" data-act="new-trip">' + APP.ico('plus') + ' New trip</button>' +
+      APP.planChip() +
+      '<button class="btn btn-primary" data-act="new-trip"' + (APP.canCreateTrip() ? '' : ' disabled title="Free plan limit reached"') + '>' + APP.ico('plus') + ' New trip</button>' +
       '</div></div>';
 
     if (!list.length) {

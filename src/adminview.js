@@ -93,7 +93,7 @@
     } else {
       html += '<div class="table-wrap"><table class="data"><thead><tr>' +
         '<th>Account</th><th>Role</th><th class="num">Trips</th><th class="num">Activities</th>' +
-        '<th>Created</th><th>Last sign-in</th><th>Last trip update</th><th>Status</th><th></th></tr></thead><tbody>' +
+        '<th>Plan</th><th>Created</th><th>Last sign-in</th><th>Last trip update</th><th>Status</th><th></th></tr></thead><tbody>' +
         users.map(function (u) {
           const self = u.id === AUTH.user.id;
           return '<tr><td><strong>' + U.esc(u.name) + '</strong>' + (self ? ' <span class="chip" style="font-size:.6rem">you</span>' : '') +
@@ -101,6 +101,8 @@
             '<td>' + (u.role === 'admin' ? '<span class="chip accent">Admin</span>' : '<span class="chip">Member</span>') + '</td>' +
             '<td class="num">' + (u.tripCount == null ? '—' : u.tripCount) + '</td>' +
             '<td class="num">' + (u.activityCount == null ? '—' : u.activityCount) + '</td>' +
+            '<td>' + ((u.planTier === 'pro' || (u.plan && u.plan.tier === 'pro'))
+              ? '<span class="chip ok">Pro</span>' : '<span class="chip">Free</span>') + '</td>' +
             '<td class="nowrap tiny">' + U.esc(u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : '—') + '</td>' +
             '<td class="nowrap tiny">' + U.esc(u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') + '</td>' +
             '<td class="nowrap tiny">' + U.esc(u.lastTripUpdate ? new Date(u.lastTripUpdate).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') + '</td>' +
@@ -109,6 +111,9 @@
               '<button class="icon-btn" data-act="admin-role" data-id="' + U.attr(u.id) + '" title="' + (u.role === 'admin' ? 'Make member' : 'Make admin') + '"' + (self ? ' disabled' : '') + '>' + APP.ico('star') + '</button>' +
               '<button class="icon-btn" data-act="admin-disable" data-id="' + U.attr(u.id) + '" title="' + (u.disabled ? 'Enable' : 'Disable') + '"' + (self ? ' disabled' : '') + '>' + APP.ico(u.disabled ? 'check' : 'x') + '</button>' +
               (AUTH.mode === 'local' ? '<button class="icon-btn" data-act="admin-reset" data-id="' + U.attr(u.id) + '" title="Reset password">' + APP.ico('refresh') + '</button>' : '') +
+              ((u.planTier === 'pro' || (u.plan && u.plan.tier === 'pro'))
+                ? '<button class="btn btn-sm" data-act="plan-grant" data-id="' + U.attr(u.id) + '" data-tier="free" title="Move back to Free">Free</button>'
+                : '<button class="btn btn-sm" data-act="plan-grant" data-id="' + U.attr(u.id) + '" data-tier="pro" title="Grant Pro">Give Pro</button>') +
               '<button class="icon-btn" data-act="admin-delete" data-id="' + U.attr(u.id) + '" title="Delete account"' + (self ? ' disabled' : '') + '>' + APP.ico('trash') + '</button>' +
             '</div></td></tr>';
         }).join('') + '</tbody></table></div>';
@@ -119,6 +124,7 @@
     const feed = APP.adminState.activity || [];
     html += '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Itinerary updates</h2>' +
       '<span class="spacer"></span><span class="chip">' + feed.length + ' recent</span>' +
+      '<button class="btn btn-sm" data-act="plan-issue-key" title="Create a one-time Pro key">' + APP.ico('star') + ' Licence key</button>' +
       '<button class="btn btn-sm" data-act="admin-refresh">' + APP.ico('refresh') + ' Refresh</button></div>' +
       '<p class="small muted" style="margin-top:-4px">Every save, delete and import across all accounts, newest first. ' +
       (AUTH.mode === 'server' ? 'Recorded by the server in <code>data/activity.jsonl</code>.' : 'Recorded in this browser; it is not uploaded anywhere.') + '</p>';

@@ -707,3 +707,16 @@ body.readonly .empty [data-act="new-trip"]{display:inline-flex!important}
 .faq-item summary::marker{color:var(--accent)}
 .faq-item .small{padding:4px 0 8px;color:var(--muted);line-height:1.6}
 @media (prefers-reduced-motion: reduce){.icon-btn.recording{animation:none}}
+
+/* ================= plans ================= */
+.plan-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:640px){.plan-grid{grid-template-columns:1fr}}
+.plan-card{border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--panel)}
+.plan-card.pro{border-color:color-mix(in srgb, var(--accent) 45%, transparent);background:linear-gradient(180deg,var(--accent-soft),transparent)}
+.plan-card.current{box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent) inset}
+.plan-card h3{font-size:.95rem;margin:0 0 4px}
+.plan-price{font-size:1.35rem;font-weight:800;margin-bottom:8px}
+.plan-price .muted{font-size:.75rem;font-weight:600}
+.plan-list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:5px}
+.plan-list li{font-size:.82rem;display:flex;gap:7px;align-items:flex-start}
+.plan-list li::before{content:'✓';color:var(--ok);font-weight:800}

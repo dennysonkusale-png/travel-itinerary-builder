@@ -49,6 +49,22 @@ Upserts. `ownerId` is always set to the caller; the id in the body must match th
 
 ### `DELETE /api/trips/:id` → `{ "ok": true }`
 
+### Plans and billing
+
+Every account has a plan: `{ tier: "free" | "pro", limit: 3 | null, since, source }`, returned on `user` everywhere.
+
+| Endpoint | Who | Purpose |
+|---|---|---|
+| `GET /api/billing/plans` | anyone | Free limit, plan prices, whether payments are configured |
+| `POST /api/billing/redeem` `{ key }` | signed in | Redeems a one-time licence key → Pro |
+| `POST /api/billing/checkout` | signed in | Creates a Razorpay order (501 with a clear message when unconfigured) |
+| `POST /api/billing/payment` `{ orderId, paymentId, signature }` | signed in | Verifies the HMAC signature, then upgrades the account |
+| `POST /api/admin/licence` `{ plan }` | admin | Issues a licence key |
+| `GET /api/admin/licences` | admin | Lists issued keys and whether they were used |
+| `PATCH /api/admin/users/:id` `{ plan: "pro" \| "free" }` | admin | Grants or removes Pro |
+
+Creating a trip beyond the free limit returns **`402`** with `{ "code": "LIMIT_REACHED", "limit": 3 }`. Editing an existing trip, or writing to a trip shared with you, is never limited.
+
 ### Sharing
 
 `GET /api/trips/:id/share` · `POST /api/trips/:id/share` · `PATCH|DELETE /api/trips/:id/share/:userId` — **owner only** (403 for editors and viewers).

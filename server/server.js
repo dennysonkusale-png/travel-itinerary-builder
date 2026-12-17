@@ -13,6 +13,7 @@
 'use strict';
 
 const http = require('node:http');
+const https = require('node:https');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
@@ -38,6 +39,14 @@ function loadConfig() {
     allowedOrigins: cfg.allowedOrigins || [],
     adminEmail: (process.env.ADMIN_EMAIL || cfg.adminEmail || '').toLowerCase(),
     registrationCode: String(cfg.registrationCode || process.env.REGISTRATION_CODE || ''),
+    freeTripLimit: Number(cfg.freeTripLimit || process.env.FREE_TRIP_LIMIT || 3),
+    planPrice: Number(cfg.planPrice || process.env.PLAN_PRICE || 499),
+    planCurrency: String(cfg.planCurrency || process.env.PLAN_CURRENCY || 'INR'),
+    payments: {
+      provider: String((cfg.payments && cfg.payments.provider) || process.env.PAYMENTS_PROVIDER || ''),
+      keyId: String((cfg.payments && cfg.payments.keyId) || process.env.PAYMENTS_KEY_ID || ''),
+      keySecret: String((cfg.payments && cfg.payments.keySecret) || process.env.PAYMENTS_KEY_SECRET || '')
+    },
     tokenDays: Number(cfg.tokenDays || process.env.TOKEN_DAYS || 7),
     maxBodyMB: Number(cfg.maxBodyMB || 40),
     smtp: cfg.smtp || null
@@ -49,6 +58,7 @@ const USERS_FILE = path.join(DATA, 'users.json');
 const TRIPS_DIR = path.join(DATA, 'trips');
 const OUTBOX = path.join(DATA, 'outbox');
 const SECRET_FILE = path.join(DATA, 'secret.key');
+const LICENCES_FILE = path.join(DATA, 'licences.json');
 
 /* ------------------------------------------------------------------ helpers */
 const nowISO = () => new Date().toISOString();
@@ -108,12 +118,55 @@ function scryptHash(password, saltHex) {
   return { hash: hash.toString('hex'), salt: salt.toString('hex') };
 }
 
+function planOf(u) {
+  const p = u && u.plan ? u.plan : {};
+  return {
+    tier: p.tier === 'pro' ? 'pro' : 'free',
+    since: p.since || null,
+    source: p.source || null,
+    limit: p.tier === 'pro' ? null : CONFIG.freeTripLimit
+  };
+}
+
 function publicUser(u) {
   return {
     id: u.id, name: u.name, email: u.email, role: u.role,
     defaultFormat: u.defaultFormat || 'pdf', emailOnExport: !!u.emailOnExport,
+    plan: planOf(u),
     createdAt: u.createdAt, lastLoginAt: u.lastLoginAt, disabled: !!u.disabled
   };
+}
+
+/* ------------------------------------------------------------ plans & keys
+   Free accounts may keep CONFIG.freeTripLimit itineraries. Pro is unlimited and
+   is granted three ways: an administrator, a licence key, or a purchase through
+   the configured payment provider (optional). */
+async function readLicences() { return readJSON(LICENCES_FILE, []); }
+async function writeLicences(list) { return writeJSONAtomic(LICENCES_FILE, list); }
+
+function newLicenceKey() {
+  const chunk = () => crypto.randomBytes(3).toString('hex').toUpperCase();
+  return 'TIB-PRO-' + chunk() + '-' + chunk() + '-' + chunk();
+}
+
+async function tripCountFor(userId) {
+  try {
+    const files = await fsp.readdir(path.join(TRIPS_DIR, userId));
+    return files.filter((f) => f.endsWith('.json')).length;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function enforceTripLimit(user, existing) {
+  if (existing) return;                       // editing never counts
+  if (planOf(user).tier === 'pro') return;
+  const count = await tripCountFor(user.id);
+  if (count >= CONFIG.freeTripLimit) {
+    throw Object.assign(new Error(
+      'Your free plan includes ' + CONFIG.freeTripLimit + ' itineraries. Upgrade to Pro for unlimited trips.'),
+      { status: 402, code: 'LIMIT_REACHED', limit: CONFIG.freeTripLimit });
+  }
 }
 
 /* -------------------------------------------------------------------- tokens */
@@ -455,8 +508,10 @@ async function handleApi(req, res, url) {
         email: !!(CONFIG.smtp && CONFIG.smtp.host),
         outbox: true,
         sync: true,
-        registrationCode: !!CONFIG.registrationCode
+        registrationCode: !!CONFIG.registrationCode,
+        payments: !!(CONFIG.payments.provider && CONFIG.payments.keyId && CONFIG.payments.keySecret)
       },
+      freeTripLimit: CONFIG.freeTripLimit,
       time: nowISO()
     });
   }
@@ -489,7 +544,8 @@ async function handleApi(req, res, url) {
       emailOnExport: !!body.emailOnExport,
       createdAt: nowISO(),
       lastLoginAt: nowISO(),
-      disabled: false
+      disabled: false,
+      plan: { tier: 'free', since: nowISO(), source: 'default' }
     };
     await withLock(async () => {
       const fresh = await readUsers();
@@ -695,6 +751,14 @@ async function handleApi(req, res, url) {
         trip.members = existing.members || [];
         trip.ownerName = existing.ownerName;
       } else {
+        try {
+          await enforceTripLimit(u, false);
+        } catch (limitErr) {
+          return sendJSON(res, 402, {
+            error: limitErr.message, code: 'LIMIT_REACHED',
+            limit: CONFIG.freeTripLimit, plan: planOf(u)
+          });
+        }
         trip.members = trip.members || [];
       }
       trip.ownerId = ownerId;
@@ -720,6 +784,135 @@ async function handleApi(req, res, url) {
     }
   }
 
+  /* billing ------------------------------------------------------------- */
+  if (parts[0] === 'billing' && parts[1] === 'plans' && method === 'GET') {
+    return sendJSON(res, 200, {
+      freeTripLimit: CONFIG.freeTripLimit,
+      plans: [
+        { id: 'free', name: 'Free', price: 0, currency: CONFIG.planCurrency, tripLimit: CONFIG.freeTripLimit },
+        { id: 'pro', name: 'Pro', price: CONFIG.planPrice, currency: CONFIG.planCurrency, tripLimit: null }
+      ],
+      payments: {
+        provider: CONFIG.payments.provider || null,
+        configured: !!(CONFIG.payments.provider && CONFIG.payments.keyId && CONFIG.payments.keySecret)
+      }
+    });
+  }
+
+  if (parts[0] === 'billing' && parts[1] === 'redeem' && method === 'POST') {
+    const u = requireAuth();
+    const body = await readBody(req, 1e4);
+    const key = String(body.key || '').trim().toUpperCase();
+    if (!key) return sendJSON(res, 400, { error: 'Enter the licence key you were given.' });
+    const licences = await readLicences();
+    const found = licences.find((l) => l.key === key);
+    if (!found) return sendJSON(res, 404, { error: 'That key is not valid.' });
+    if (found.usedBy && found.usedBy !== u.id) return sendJSON(res, 409, { error: 'That key has already been used.' });
+    const fresh = await readUsers();
+    const idx = fresh.findIndex((x) => x.id === u.id);
+    if (idx < 0) return sendJSON(res, 404, { error: 'Account not found.' });
+    fresh[idx].plan = { tier: found.plan === 'free' ? 'free' : 'pro', since: nowISO(), source: 'key' };
+    found.usedBy = u.id;
+    found.usedAt = nowISO();
+    await withLock(async () => { await writeUsers(fresh); await writeLicences(licences); });
+    log('plan redeemed', u.email, fresh[idx].plan.tier);
+    return sendJSON(res, 200, { user: publicUser(fresh[idx]), plan: planOf(fresh[idx]) });
+  }
+
+  if (parts[0] === 'billing' && parts[1] === 'checkout' && method === 'POST') {
+    const u = requireAuth();
+    const ready = CONFIG.payments.provider && CONFIG.payments.keyId && CONFIG.payments.keySecret;
+    if (!ready) {
+      return sendJSON(res, 501, {
+        error: 'Online payment is not set up on this server. Ask the administrator for a licence key.',
+        code: 'PAYMENTS_NOT_CONFIGURED'
+      });
+    }
+    try {
+      const auth = Buffer.from(CONFIG.payments.keyId + ':' + CONFIG.payments.keySecret).toString('base64');
+      const order = await new Promise((resolve, reject) => {
+        const payload = JSON.stringify({
+          amount: Math.round(CONFIG.planPrice * 100),
+          currency: CONFIG.planCurrency,
+          receipt: 'tib_' + String(u.id).slice(-8) + '_' + Date.now(),
+          notes: { userId: u.id, email: u.email, plan: 'pro' }
+        });
+        const orderReq = https.request({
+          hostname: 'api.razorpay.com', path: '/v1/orders', method: 'POST',
+          headers: {
+            Authorization: 'Basic ' + auth,
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload)
+          }
+        }, (orderRes) => {
+          let raw = '';
+          orderRes.on('data', (d) => { raw += d; });
+          orderRes.on('end', () => {
+            try {
+              const parsed = JSON.parse(raw);
+              if (orderRes.statusCode >= 400) {
+                return reject(new Error((parsed.error && parsed.error.description) || 'Payment provider error'));
+              }
+              resolve(parsed);
+            } catch (e) { reject(e); }
+          });
+        });
+        orderReq.on('error', reject);
+        orderReq.write(payload);
+        orderReq.end();
+      });
+      return sendJSON(res, 200, {
+        provider: 'razorpay', orderId: order.id, keyId: CONFIG.payments.keyId,
+        amount: order.amount, currency: order.currency, plan: 'pro'
+      });
+    } catch (e) {
+      return sendJSON(res, 502, { error: 'Could not start the payment: ' + e.message });
+    }
+  }
+
+  if (parts[0] === 'billing' && parts[1] === 'payment' && method === 'POST') {
+    const u = requireAuth();
+    const body = await readBody(req, 1e4);
+    const ready = CONFIG.payments.provider && CONFIG.payments.keyId && CONFIG.payments.keySecret;
+    if (!ready) return sendJSON(res, 501, { error: 'Online payment is not set up on this server.' });
+    const expected = crypto.createHmac('sha256', CONFIG.payments.keySecret)
+      .update(String(body.orderId || '') + '|' + String(body.paymentId || '')).digest('hex');
+    if (!safeEqual(expected, String(body.signature || ''))) {
+      return sendJSON(res, 400, { error: 'That payment could not be verified.' });
+    }
+    const fresh = await readUsers();
+    const idx = fresh.findIndex((x) => x.id === u.id);
+    if (idx < 0) return sendJSON(res, 404, { error: 'Account not found.' });
+    fresh[idx].plan = { tier: 'pro', since: nowISO(), source: 'purchase', reference: body.paymentId };
+    await withLock(() => writeUsers(fresh));
+    log('plan purchased', u.email, body.paymentId);
+    return sendJSON(res, 200, { user: publicUser(fresh[idx]), plan: planOf(fresh[idx]) });
+  }
+
+  if (parts[0] === 'admin' && parts[1] === 'licence' && method === 'POST') {
+    const admin = requireAdmin();
+    const body = await readBody(req, 1e4);
+    const licences = await readLicences();
+    const entry = {
+      key: newLicenceKey(),
+      plan: body.plan === 'free' ? 'free' : 'pro',
+      createdAt: nowISO(),
+      createdBy: admin.email,
+      note: String(body.note || '').slice(0, 200),
+      usedBy: null,
+      usedAt: null
+    };
+    licences.push(entry);
+    await withLock(() => writeLicences(licences));
+    return sendJSON(res, 201, { licence: entry });
+  }
+
+  if (parts[0] === 'admin' && parts[1] === 'licences' && method === 'GET') {
+    requireAdmin();
+    const licences = await readLicences();
+    return sendJSON(res, 200, { licences: licences.slice(-100).reverse() });
+  }
+
   /* admin */
   if (parts[0] === 'admin' && parts[1] === 'users') {
     requireAdmin();
@@ -727,7 +920,8 @@ async function handleApi(req, res, url) {
       const list = [];
       for (const u of users) {
         const stats = await tripStats(u.id);
-        list.push(Object.assign(publicUser(u), stats));
+        const plan = planOf(u);
+        list.push(Object.assign(publicUser(u), stats, { plan: plan, planTier: plan.tier }));
       }
       return sendJSON(res, 200, { users: list });
     }
@@ -740,6 +934,9 @@ async function handleApi(req, res, url) {
         const target = fresh.find((x) => x.id === id);
         if (!target) throw Object.assign(new Error('Account not found'), { status: 404 });
         if (body.role === 'admin' || body.role === 'member') target.role = body.role;
+        if (body.plan === 'pro' || body.plan === 'free') {
+          target.plan = { tier: body.plan, since: nowISO(), source: 'admin' };
+        }
         if (body.disabled != null) target.disabled = !!body.disabled;
         if (body.password) {
           if (String(body.password).length < 8) throw Object.assign(new Error('Use at least 8 characters for the password.'), { status: 400 });

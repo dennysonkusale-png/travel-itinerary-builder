@@ -12,7 +12,7 @@ def read(p):
 shell = read('index.html')
 css = read('styles.css')
 js_files = ['core.js', 'core2.js', 'places.js', 'core3.js', 'trips.js', 'itinerary.js', 'planners.js', 'planners2.js', 'extras.js',
-            'io.js', 'ooxml.js', 'io2.js', 'ioview.js', 'settings2.js', 'extras3.js', 'collab.js', 'assistant.js',
+            'io.js', 'ooxml.js', 'io2.js', 'ioview.js', 'settings2.js', 'extras3.js', 'collab.js', 'plan.js', 'assistant.js',
             'authview.js', 'adminview.js', 'manualview.js', 'main.js']
 js = '\n\n'.join('/* ---------- %s ---------- */\n%s' % (f, read(f)) for f in js_files)
 
