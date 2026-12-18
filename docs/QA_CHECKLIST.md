@@ -151,6 +151,19 @@
 | 100 | PKCE verified by the provider (a wrong verifier fails the exchange) | Pass |
 | 101 | The provider is recorded on the account; signing in again reuses it instead of duplicating | Pass |
 
+### Photos (v3.8.0)
+| # | Check | Result |
+|---|---|---|
+| 102 | Gallery offers multi-select, camera capture and a drop zone | Pass |
+| 103 | Eight photos upload in one action; each gets a thumbnail | Pass |
+| 104 | Photos are resized (well under 400 KB each) | Pass |
+| 105 | The grid renders every photo from its thumbnail | Pass |
+| 106 | Lightbox opens with next/previous and a download link | Pass |
+| 107 | Bulk select-all and delete work | Pass |
+| 108 | An activity holds three photos and the first becomes the cover | Pass |
+| 109 | Activity photos also appear in the gallery | Pass |
+| 110 | Storage usage is reported in the header | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

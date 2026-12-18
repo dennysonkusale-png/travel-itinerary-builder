@@ -310,7 +310,7 @@
         { k: 'reminderDate', label: 'Reminder date', type: 'date' },
         { k: 'reminderTime', label: 'Reminder time', type: 'time' },
         { type: 'section', label: 'Extras' },
-        { k: 'photo', label: 'Photograph', type: 'image', span: 2 },
+        { k: 'photo', label: 'Photos', type: 'image', multi: true, photos: a.photos || [], span: 2 },
         { k: 'notes', label: 'Personal notes', type: 'textarea', span: 2, rows: 2 },
         { k: 'done', label: 'Completed', type: 'checkbox', checkLabel: 'I have done this activity' },
         { k: 'fav', label: 'Favourite', type: 'checkbox', checkLabel: 'Mark as a favourite' },
@@ -341,6 +341,7 @@
           if (k === 'locationLat' || k === 'locationLng') return;
           target[k] = v[k];
         });
+        if (v.photoPhotos) target.photos = v.photoPhotos;
         target.lat = v.locationLat == null ? (target.lat || null) : v.locationLat;
         target.lng = v.locationLng == null ? (target.lng || null) : v.locationLng;
         target.reminder = v.reminder ? { on: true, date: v.reminderDate || target.startDate, time: v.reminderTime || target.startTime || '' } : null;
@@ -405,7 +406,7 @@
         { k: 'date', label: 'Date', type: 'date', required: true },
         { k: 'title', label: 'Day title', placeholder: 'Arrival in Athens' },
         { k: 'location', label: 'Location', type: 'place', lat: day.lat, lng: day.lng, placeholder: 'Athens, Greece' },
-        { k: 'photo', label: 'Day photograph', type: 'image', span: 2 },
+        { k: 'photo', label: 'Photos for this day', type: 'image', multi: true, photos: day.photos || [], span: 2 },
         { k: 'notes', label: 'Notes for the day', type: 'textarea', span: 2, rows: 3 }
       ],
       values: { date: day.date, title: day.title, location: day.location, photo: day.photo, notes: day.notes },
@@ -420,6 +421,7 @@
           if (k === 'locationLat' || k === 'locationLng') return;
           day[k] = v[k];
         });
+        if (v.photoPhotos) day.photos = v.photoPhotos;
         day.lat = v.locationLat == null ? (day.lat || null) : v.locationLat;
         day.lng = v.locationLng == null ? (day.lng || null) : v.locationLng;
         t.days.sort(function (a, b) { return a.date < b.date ? -1 : 1; });

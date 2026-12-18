@@ -29,9 +29,11 @@
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 16l-5-5-9 9"/>',
     bell: '<path d="M18 16V11a6 6 0 1 0-12 0v5l-2 3h16z"/><path d="M10 22h4"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
+    camera: '<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
     apple: '<path d="M15.6 12.4c0-1.9 1.5-2.8 1.6-2.9-.9-1.3-2.3-1.5-2.8-1.5-1.2-.1-2.3.7-2.9.7-.6 0-1.5-.7-2.5-.7-1.3 0-2.5.8-3.1 1.9-1.3 2.3-.3 5.7 1 7.6.6.9 1.4 1.9 2.4 1.9s1.4-.6 2.6-.6 1.5.6 2.5.6 1.7-.9 2.3-1.8c.7-1 1-2 1-2.1-.1 0-2.1-.8-2.1-3.1z"/><path d="M13.8 6.5c.5-.6.9-1.5.8-2.4-.8 0-1.7.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.7-.5 2.3-1.2z"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
+    camera: '<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
     apple: '<path d="M15.6 12.4c0-1.9 1.5-2.8 1.6-2.9-.9-1.3-2.3-1.5-2.8-1.5-1.2-.1-2.3.7-2.9.7-.6 0-1.5-.7-2.5-.7-1.3 0-2.5.8-3.1 1.9-1.3 2.3-.3 5.7 1 7.6.6.9 1.4 1.9 2.4 1.9s1.4-.6 2.6-.6 1.5.6 2.5.6 1.7-.9 2.3-1.8c.7-1 1-2 1-2.1-.1 0-2.1-.8-2.1-3.1z"/><path d="M13.8 6.5c.5-.6.9-1.5.8-2.4-.8 0-1.7.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.7-.5 2.3-1.2z"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
@@ -532,6 +534,7 @@
               out[k + 'Lat'] = wrap._place.lat;
               out[k + 'Lng'] = wrap._place.lng;
             }
+            if (wrap._photos) out[k + 'Photos'] = wrap._photos;
             if (f.required) {
               const v = out[k];
               const empty = v === '' || v == null || (Array.isArray(v) && !v.length);
@@ -627,6 +630,25 @@
         input = '<label class="checkline"><input type="checkbox"' + (v ? ' checked' : '') + '> ' + U.esc(f.checkLabel || 'Yes') + '</label>';
         break;
       case 'image':
+        if (f.multi) {
+          const photos = Array.isArray(f.photos) ? f.photos : (v ? [{ id: 'one', src: v }] : []);
+          APP._photoStash = APP._photoStash || {};
+          APP._photoStash[f.k] = photos;   // the wiring reads this instead of re-embedding base64
+          input = '<div class="img-field multi" data-multi>' +
+            '<div class="multi-grid" data-mgrid>' + photos.map(function (p, i) {
+              return '<div class="multi-item" data-pid="' + U.attr(p.id || i) + '">' +
+                '<img src="' + U.attr(p.thumb || p.src) + '" alt="">' +
+                '<button type="button" class="rm" data-rm="' + U.attr(p.id || i) + '" title="Remove">' + APP.ico('x') + '</button>' +
+                '</div>';
+            }).join('') + '</div>' +
+            '<div class="row" style="gap:6px;margin-top:8px">' +
+              '<span class="btn btn-sm filebtn">' + APP.ico('upload') + ' Add photos<input type="file" accept="image/*" multiple data-imginput data-multi></span>' +
+              '<span class="tiny muted" data-count>' + photos.length + ' photo' + (photos.length === 1 ? '' : 's') + '</span>' +
+            '</div>' +
+            '<span class="tiny muted">The first photo is used as the cover. You can add as many as you like.</span>' +
+            '</div>';
+          break;
+        }
         input = '<div class="img-field">' +
           '<div class="img-preview" data-preview>' + (v ? '<img src="' + U.attr(v) + '" alt="">' : 'No photo') + '</div>' +
           '<div class="row" style="gap:6px">' +
@@ -685,6 +707,10 @@
       return Array.prototype.slice.call(wrap.querySelectorAll('input[type=checkbox]:checked')).map(function (i) { return i.value; });
     }
     if (t === 'image') {
+      if (wrap._photos) {
+        wrap._photos = wrap._photos || [];
+        return wrap._photos.length ? wrap._photos[0].src : '';
+      }
       const h = wrap.querySelector('input[type=hidden]');
       return h ? h.value : '';
     }
@@ -713,7 +739,50 @@
 
   // wire image/file inputs inside any container (called after form render)
   APP.wireFileFields = function (scope) {
-    scope.querySelectorAll('.field[data-type=image]').forEach(function (wrap) {
+    // multi-photo field: several files at once, first one is the cover
+    scope.querySelectorAll('.field[data-type=image] .img-field.multi').forEach(function (box) {
+      const wrap = box.closest('.field');
+      const grid = box.querySelector('[data-mgrid]');
+      const count = box.querySelector('[data-count]');
+      const inp = box.querySelector('[data-imginput]');
+      wrap._photos = ((APP._photoStash || {})[wrap.dataset.k] || []).slice();
+      const refresh = function () {
+        if (count) count.textContent = wrap._photos.length + ' photo' + (wrap._photos.length === 1 ? '' : 's');
+        if (!grid) return;
+        grid.innerHTML = wrap._photos.map(function (p, i) {
+          return '<div class="multi-item" data-pid="' + U.attr(p.id || i) + '">' +
+            '<img src="' + U.attr(p.thumb || p.src) + '" alt="">' +
+            '<button type="button" class="rm" data-rm="' + U.attr(p.id || i) + '" title="Remove">' + APP.ico('x') + '</button>' +
+            '</div>';
+        }).join('');
+        grid.querySelectorAll('[data-rm]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            const pid = b.dataset.rm;
+            wrap._photos = wrap._photos.filter(function (p, i) { return String(p.id || i) !== pid; });
+            refresh();
+          });
+        });
+      };
+      refresh();
+      if (inp) inp.addEventListener('change', function () {
+        const files = Array.prototype.slice.call(inp.files || []);
+        inp.value = '';
+        if (!files.length) return;
+        let i = 0;
+        const step = function () {
+          if (i >= files.length) { refresh(); return; }
+          const f = files[i++];
+          APP.photoFromFile(f).then(function (ph) {
+            ph.id = U.uid('ph');
+            wrap._photos.push(ph);
+            refresh();
+          }).catch(function (e) { APP.toast(e.message, 'err'); }).then(step);
+        };
+        step();
+      });
+    });
+
+    scope.querySelectorAll('.field[data-type=image]:not(:has(.img-field.multi))').forEach(function (wrap) {
       const inp = wrap.querySelector('[data-imginput]');
       const hidden = wrap.querySelector('input[type=hidden]');
       const prev = wrap.querySelector('[data-preview]');

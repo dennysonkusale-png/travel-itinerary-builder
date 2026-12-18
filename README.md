@@ -51,6 +51,7 @@ To run the demo with real server accounts and sync instead, use the Node server 
 | **Accounts** | Sign-in, per-user trips, administrator dashboard with the account list and an itinerary-updates feed, in-app user manual, per-user default export format, email-an-export |
 | **Collaboration** | Share a trip with friends by email as **can edit** or **can view**; viewers get a read-only app; pending invitations apply when that email signs up; changes sync (server mode polls every 25 s) |
 | **Locations** | Every location field is a picker: type and pick from a dropdown of your trip's places plus 100 built-in destinations, use **my current location**, or drop a pin on the map — coordinates are saved for the map and route estimate |
+| **Photos** | Multi-photo upload (picker, camera, drag-and-drop), thumbnails, lightbox, captions, bulk delete, several photos per activity and per day |
 | **Sign-in** | Email and password, or Google, Apple, Facebook, LinkedIn, X and Zoho through the server |
 | **Plans** | 3 free itineraries, Pro unlimited — enforced in the app and on the server; unlock by admin grant, licence key or online payment |
 | **Assistant** | Chat and voice: *“add sunrise at Marina Beach tomorrow 6am”*, *“add 500 rupees for lunch”*, *“pack a power bank”*, *“what is planned on day 2”*, *“open budget”*, plus 17 built-in FAQs. Rule-based and on-device — no API key, nothing sent anywhere |
@@ -143,6 +144,15 @@ Open a trip → **Share** (owner only) → add someone by email and pick **Can e
 - No account yet? The invitation is stored and applies the moment that email signs up.
 - Server mode: changes appear for everyone within 25 seconds (the app polls), and the share list lives with the trip.
 - Local mode: sharing works between accounts in the same browser; for friends on other devices, use the server.
+
+## Photos and memories
+
+- **Add many at once** — pick a whole trip in one go, drag a folder of files onto the page, or use *Take a photo* on the phone.
+- Each photo is resized to 1600 px and a 420 px thumbnail is generated for the grid, so a hundred photos stay manageable; the header shows how much space they use.
+- **Lightbox** with next/previous and arrow keys, captions, download, and per-photo size.
+- **Bulk actions** — select all, delete selected, filter by day.
+- Activities and days hold **several photos each** (the first is the cover), and they all appear in the gallery under *Photos on activities* / *Photos by day*.
+- If the device runs out of space the upload stops cleanly: the photos already added are kept and the app says how many, suggesting a ZIP backup.
 
 ## Sign in with Google, Apple, Facebook, LinkedIn, X or Zoho
 
