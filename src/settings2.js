@@ -187,6 +187,23 @@
       '</div><p class="tiny muted" style="margin-top:8px" id="install-state"></p></div>';
 
     /* about */
+    /* designed-by credit */
+    const cr = APP.credit();
+    html += '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Designed by</h2>' +
+      '<span class="spacer"></span><span class="chip">' + (cr.show ? 'shown' : 'hidden') + '</span></div>' +
+      '<p class="small muted" style="margin:0 0 10px">This credit appears at the bottom of the menu, in the footer and on exported reports.</p>' +
+      '<div class="form-grid">' +
+        '<div class="field"><label for="credit-role">Label</label><input type="text" id="credit-role" value="' + U.attr(cr.role) + '" placeholder="Designed &amp; built by"></div>' +
+        '<div class="field"><label for="credit-name">Name</label><input type="text" id="credit-name" value="' + U.attr(cr.name) + '" placeholder="Your name"></div>' +
+        '<div class="field span2"><label for="credit-link">Link (optional)</label><input type="text" id="credit-link" value="' + U.attr(cr.link) + '" placeholder="mailto:you@example.com or https://…"></div>' +
+        '<label class="checkline span2"><input type="checkbox" id="credit-show"' + (cr.show ? ' checked' : '') + '> Show the credit in the app and in exports</label>' +
+      '</div>' +
+      '<div class="row" style="gap:8px;margin-top:10px">' +
+        '<button class="btn btn-primary" data-act="credit-save">Save credit</button>' +
+        '<button class="btn" data-act="credit-reset">Reset to default</button>' +
+        '<span class="spacer"></span><span class="small muted">Preview: ' + APP.creditLine({ short: false }) + '</span>' +
+      '</div></div>';
+
     html += '<div class="split"><div class="card"><div class="card-head"><h2>About</h2></div><dl class="kv">' +
       '<dt>Version</dt><dd>v' + APP.version + ' · ' + APP.built + '</dd>' +
       '<dt>Schema</dt><dd>v' + APP.SCHEMA + '</dd>' +
@@ -195,6 +212,7 @@
       '<dt>PDF</dt><dd>' + (window.jspdf ? 'jsPDF' : 'Print fallback') + '</dd>' +
       '<dt>ZIP</dt><dd>' + (typeof CompressionStream !== 'undefined' ? 'CompressionStream' : 'Stored (no compression)') + '</dd>' +
       '<dt>Encryption</dt><dd>' + (window.crypto && crypto.subtle ? 'Web Crypto · AES-256-GCM' : 'Unavailable in this browser') + '</dd>' +
+      '<dt>Designed by</dt><dd>' + U.esc(APP.credit().name) + '</dd>' +
       '</dl></div>' +
       '<div class="card"><div class="card-head"><h2>Online features</h2></div>' +
       '<p class="small muted">Everything else works offline. These need a connection and fail with a clear message:</p>' +

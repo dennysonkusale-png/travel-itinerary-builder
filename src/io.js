@@ -681,11 +681,13 @@
       'section{break-inside:avoid;page-break-inside:avoid}h1,h2{break-after:avoid}' +
       '.foot{margin-top:20px;border-top:1px solid #dbe4ee;padding-top:6px;font-size:8.6pt;color:#7b8a99}' +
       '@media print{body{padding:0}}' +
+      '.credit{opacity:.75;font-size:11px}' +
       '</style></head><body>' +
       (model.header ? '<div class="foot" style="border:0;margin:0 0 8px">' + esc(model.header) + '</div>' : '') +
       (model.cover ? '<img class="cover" src="' + model.cover + '" alt="">' : '') +
       '<h1>' + esc(model.title) + '</h1><div class="sub">' + esc(model.subtitle) + '</div>' + body +
-      '<div class="foot">' + esc(model.footer) + ' · generated ' + esc(model.generatedAt.toLocaleString('en-IN')) + '</div>' +
+      '<div class="foot">' + esc(model.footer) + ' · generated ' + esc(model.generatedAt.toLocaleString('en-IN')) +
+        (APP.creditText && APP.creditText() ? '<br><span class="credit">' + esc(APP.creditText()) + '</span>' : '') + '</div>' +
       '</body></html>';
   };
 

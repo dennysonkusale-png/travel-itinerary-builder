@@ -1,0 +1,239 @@
+/* =====================================================================
+   Photos are kept out of backups — and users are told so, up front
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U;
+  const IO = APP.IO;
+  APP.actions = APP.actions || {};
+  if (!IO || !IO.export) return;   // must load after io2.js
+
+  /** Remove every photo from a trip clone; returns { trip, removed }. */
+  APP.stripPhotos = function (trip) {
+    const copy = U.clone(trip);
+    let removed = 0;
+    const drop = function (list) {
+      (list || []).forEach(function (item) {
+        if (!item) return;
+        if (Array.isArray(item.photos) && item.photos.length) {
+          removed += item.photos.length;      // the cover is already in the array
+          item.photos = [];
+        } else if (item.photo) {
+          removed++;
+        }
+        item.photo = '';
+      });
+    };
+    if (Array.isArray(copy.gallery)) { removed += copy.gallery.length; copy.gallery = []; }
+    drop(copy.days);
+    (copy.days || []).forEach(function (d) { drop(d.activities); });
+    drop(copy.stays);
+    drop(copy.meals);
+    copy.photosOmitted = removed;
+    return { trip: copy, removed: removed };
+  };
+
+  /** How much a backup saves by leaving the photos out. */
+  APP.photoSpaceSaved = function (sel) {
+    const trips = (sel && sel.trips) || [];
+    const full = JSON.stringify(trips).length;
+    const stripped = JSON.stringify(trips.map(function (t) { return APP.stripPhotos(t).trip; })).length;
+    return { saved: Math.max(0, full - stripped), withPhotos: full, withoutPhotos: stripped };
+  };
+
+  /** How many photos this selection holds. */
+  APP.countPhotos = function (sel) {
+    let n = 0;
+    (sel.trips || []).forEach(function (t) {
+      n += (t.gallery || []).length;
+      n += (t.days || []).filter(function (d) { return d.photo || (d.photos || []).length; }).length;
+      n += APP.allActivities(t).filter(function (a) { return a.photo || (a.photos || []).length; }).length;
+    });
+    return n;
+  };
+
+  /** Collect the actual photo data URLs for a selection. */
+  function collectPhotos(sel) {
+    const out = [];
+    (sel.trips || []).forEach(function (t) {
+      const slug = U.safeFile(t.title || 'trip');
+      (t.gallery || []).forEach(function (g, i) {
+        out.push({ name: slug + '/' + String(i + 1).padStart(3, '0') + (g.caption ? '-' + U.safeFile(g.caption) : '') + '.jpg', src: g.src });
+      });
+      APP.allActivities(t).forEach(function (a) {
+        const list = (a.photos && a.photos.length) ? a.photos : (a.photo ? [{ src: a.photo }] : []);
+        list.forEach(function (p, i) {
+          out.push({ name: slug + '/activities/' + U.safeFile(a.title || 'activity') + '-' + (i + 1) + '.jpg', src: p.src });
+        });
+      });
+    });
+    return out;
+  }
+
+  /** Download all photos as a ZIP of JPEG files (local storage / cloud upload). */
+  APP.downloadPhotos = async function (sel) {
+    const photos = collectPhotos(sel || IO.selection({ scope: 'all', modules: {} }));
+    if (!photos.length) return APP.toast('There are no photos to download.', '', 4000);
+    const files = [];
+    let n = 0;
+    for (const p of photos) {
+      const comma = p.src.indexOf(',');
+      if (comma < 0) continue;
+      const meta = p.src.slice(5, comma);
+      const b64 = p.src.slice(comma + 1);
+      const bytes = meta.indexOf('base64') !== -1
+        ? Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); })
+        : new TextEncoder().encode(decodeURIComponent(b64));
+      files.push({ name: p.name, data: bytes, store: true });
+      n++;
+      if (n % 10 === 0) await new Promise(function (r) { setTimeout(r, 0); });
+    }
+    const readme =
+      'Your photos from Travel Itinerary Builder\n' +
+      '=======================================\n\n' +
+      n + ' photo(s), downloaded ' + new Date().toLocaleString('en-IN') + '.\n\n' +
+      'Backups do not include photos, so keep this folder somewhere safe — your phone, an SD card,\n' +
+      'or a cloud drive (Google Photos, Drive, iCloud, OneDrive).\n';
+    files.push({ name: 'README.txt', data: readme, store: true });
+    const bytes = await IO.zipWrite(files);
+    IO.download(bytes, 'tib-photos-' + U.todayISO() + '.zip', 'application/zip');
+    APP.toast(n + ' photo(s) downloaded as a ZIP.', 'ok', 5000);
+  };
+
+  /**
+   * Shown before any backup is built. Explains that photos stay out of it and
+   * offers to download them first.
+   */
+  APP.photoBackupNotice = function (sel) {
+    const count = APP.countPhotos(sel);
+    const space = APP.photoSpaceSaved(sel);
+    return new Promise(function (resolve) {
+      if (!count) return resolve(true);       // nothing to warn about
+      let done = false;
+      APP.openModal({
+        title: 'Your backup will not include photos',
+        size: 'narrow',
+        body:
+          '<div class="banner" style="margin-bottom:12px">' + APP.ico('image') +
+            '<div><strong>' + count + ' photo' + (count === 1 ? '' : 's') + '</strong> stay on this device and are left out of the backup file.</div></div>' +
+          '<p class="small">A backup contains your trips, days, activities, travellers, expenses, notes and documents — ' +
+            'everything you typed. Photos are different: they are large files, so they are kept out to keep backups small and quick to restore.</p>' +
+          '<p class="small"><strong>Where your photos live:</strong> in this browser or app on this device. To keep them safe, download them to your ' +
+            'phone or upload them to your own cloud storage (Google Photos, Google Drive, iCloud, OneDrive).</p>' +
+          '<div class="size-compare">' +
+            '<div><span class="tiny muted">Backup without photos</span><strong>' + APP.fmtBytes(space.withoutPhotos) + '</strong></div>' +
+            '<div><span class="tiny muted">Would be with photos</span><strong class="muted">' + APP.fmtBytes(space.withPhotos) + '</strong></div>' +
+            '<div><span class="tiny muted">Space saved</span><strong class="ok-text">' + APP.fmtBytes(space.saved) + '</strong></div>' +
+          '</div>' +
+          '<p class="tiny muted" style="margin-bottom:0">Tip: download them now, then keep the backup and the photo folder together.</p>',
+        footer:
+          '<button class="btn" data-close type="button" data-cancel>Cancel</button>' +
+          '<button class="btn" type="button" data-photos>' + APP.ico('download') + ' Download photos (' + count + ')</button>' +
+          '<button class="btn btn-primary" type="button" data-go>Back up without photos</button>',
+        onMount: function (modal, close) {
+          modal.querySelector('[data-cancel]').addEventListener('click', function () {
+            done = true; close(); resolve(false);
+          });
+          modal.querySelector('[data-go]').addEventListener('click', function () {
+            done = true; close(); resolve(true);
+          });
+          modal.querySelector('[data-photos]').addEventListener('click', async function () {
+            const btn = this;
+            btn.disabled = true;
+            btn.textContent = 'Preparing…';
+            try { await APP.downloadPhotos(sel); } catch (e) { APP.toast(e.message, 'err', 6000); }
+            btn.disabled = false;
+            btn.innerHTML = APP.ico('check') + ' Photos downloaded';
+          });
+          const obs = new MutationObserver(function () {
+            if (!document.body.contains(modal)) {
+              obs.disconnect();
+              if (!done) resolve(false);
+            }
+          });
+          obs.observe(document.body, { childList: true, subtree: true });
+        }
+      });
+    });
+  };
+
+  /* ------------------------------------------- strip photos from backups */
+  const baseExport = IO.export;
+  IO.export = async function (fmt, sel, opts) {
+    // only data backups drop photos; reports and spreadsheets are not backups
+    if (fmt !== 'zip' && fmt !== 'json' && fmt !== 'xml') return baseExport(fmt, sel, opts);
+    let removed = 0;
+    const stripped = {
+      trips: sel.trips.map(function (t) {
+        const r = APP.stripPhotos(t);
+        removed += r.removed;
+        return r.trip;
+      }),
+      modules: sel.modules,
+      scope: sel.scope
+    };
+    const out = await baseExport(fmt, stripped, opts);
+    out.photosOmitted = removed;
+    out.filename = out.filename;   // unchanged
+    if (removed) APP.prefs.lastBackupPhotosOmitted = removed;
+    return out;
+  };
+
+  /* -------------------------------- tell people again on the export page */
+  const baseView = APP.views.io;
+  if (baseView) {
+    APP.views.io = function () {
+      let html = baseView();
+      const sel = IO.selection({ scope: 'all', modules: {} });
+      const n = APP.countPhotos(sel);
+      if (n) {
+        const banner =
+          '<div class="card" style="margin-bottom:16px;border-color:color-mix(in srgb, var(--warn) 45%, var(--line))">' +
+          '<div class="row" style="gap:10px"><span class="ico" style="flex:none">' + APP.ico('image') + '</span>' +
+          '<div style="flex:1 1 260px"><strong>Backups leave photos out</strong>' +
+          '<p class="small muted" style="margin:4px 0 0">You have ' + n + ' photo' + (n === 1 ? '' : 's') + ' in this selection. ' +
+          'They stay on this device — download them or keep them in your cloud storage, because the backup file will not contain them. ' +
+          'Leaving them out keeps the backup small: ' + APP.fmtBytes(APP.photoSpaceSaved(sel).withoutPhotos) + ' instead of ' +
+          APP.fmtBytes(APP.photoSpaceSaved(sel).withPhotos) + '.</p></div>' +
+          '<button class="btn" data-act="io-download-photos">' + APP.ico('download') + ' Download photos</button></div></div>';
+        html = html.replace('<div class="card"', banner + '<div class="card"');
+      }
+      return html;
+    };
+  }
+
+  APP.actions['io-download-photos'] = async function () {
+    const s = IO.selection({ scope: 'all', modules: {} });
+    try { await APP.downloadPhotos(s); } catch (e) { APP.toast(e.message, 'err', 6000); }
+  };
+
+  /* --------------------------- gate the two backup entry points on the notice */
+  const baseQuick = APP.actions['io-quick-backup'];
+  APP.actions['io-quick-backup'] = async function () {
+    const s = IO.selection({ scope: 'all', modules: {} });
+    const go = await APP.photoBackupNotice(s);
+    if (!go) return;
+    return baseQuick();
+  };
+
+  const baseFull = APP.actions['io-backup-full'];
+  if (baseFull) {
+    APP.actions['io-backup-full'] = async function () {
+      const s = IO.selection({ scope: 'all', modules: {} });
+      const go = await APP.photoBackupNotice(s);
+      if (!go) return;
+      return baseFull();
+    };
+  }
+
+  const baseExportAction = APP.actions['io-export'];
+  APP.actions['io-export'] = async function (el) {
+    const fmt = el.dataset.fmt;
+    if (fmt === 'zip' || fmt === 'json') {
+      const s = IO.selection({ scope: 'all', modules: {} });
+      const go = await APP.photoBackupNotice(s);
+      if (!go) return;
+    }
+    return baseExportAction(el);
+  };
+})();

@@ -7,7 +7,7 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.8.0';
+  APP.version = '3.9.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -644,6 +644,7 @@
     }).then(function (ok) {
       // register the service worker on every load (PWA install + offline shell)
       if (APP.setupServiceWorker) APP.setupServiceWorker();
+      if (APP.renderCredit) APP.renderCredit();
       const st = U.byId('stamp-text');
       if (st) st.textContent = 'Travel Itinerary Builder v' + APP.version + ' · ' + APP.built + ' · ' + (AUTH.mode === 'server' ? 'server accounts' : 'local accounts');
       if (ok) return APP.startSession(AUTH.user);

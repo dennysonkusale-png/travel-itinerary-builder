@@ -145,6 +145,12 @@ Open a trip → **Share** (owner only) → add someone by email and pick **Can e
 - Server mode: changes appear for everyone within 25 seconds (the app polls), and the share list lives with the trip.
 - Local mode: sharing works between accounts in the same browser; for friends on other devices, use the server.
 
+## Designed by
+
+A small credit sits at the bottom of the menu and in the app footer, and it is printed at the end of
+exported HTML/PDF reports. Change the label, name and link — or hide it — in **Settings → Designed by**.
+The default is *Designed & built by Denny Sonkusale*.
+
 ## Photos and memories
 
 - **Add many at once** — pick a whole trip in one go, drag a folder of files onto the page, or use *Take a photo* on the phone.
@@ -153,6 +159,14 @@ Open a trip → **Share** (owner only) → add someone by email and pick **Can e
 - **Bulk actions** — select all, delete selected, filter by day.
 - Activities and days hold **several photos each** (the first is the cover), and they all appear in the gallery under *Photos on activities* / *Photos by day*.
 - If the device runs out of space the upload stops cleanly: the photos already added are kept and the app says how many, suggesting a ZIP backup.
+
+### Photos stay out of backups
+
+Backups (ZIP and JSON) deliberately **do not contain photos** — they hold everything you typed: trips,
+days, activities, travellers, expenses, notes and documents. Photos stay on the device, and the app says
+so in a popup before every backup, showing the saving (for example *1 KB instead of 19 KB*). From that
+popup you can **download the photos as their own ZIP** to keep on your phone or upload to cloud storage
+(Google Photos, Drive, iCloud, OneDrive), then continue with the backup.
 
 ## Sign in with Google, Apple, Facebook, LinkedIn, X or Zoho
 

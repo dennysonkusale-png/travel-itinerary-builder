@@ -801,6 +801,27 @@ body.readonly .card:has(.quick-add){display:none!important}
   border:0;background:rgba(4,16,28,.7);color:#fff;cursor:pointer;display:grid;place-items:center}
 .img-field.multi .multi-item .rm svg{width:12px;height:12px}
 
+/* designed-by credit */
+.sidebar-credit{margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08);
+  display:flex;flex-direction:column;align-items:center;gap:2px}
+.credit-line{display:inline-flex;align-items:center;gap:5px;font-size:.7rem;color:var(--muted);
+  text-decoration:none;letter-spacing:.01em}
+.credit-line:hover{color:var(--accent)}
+.credit-mark{display:inline-grid;place-items:center;width:14px;height:14px}
+.credit-mark svg{width:12px;height:12px;color:#e2557a}
+.credit-line.in-footer{font-size:.72rem}
+.credit-line.in-sidebar{color:rgba(255,255,255,.62)}
+.credit-line.in-sidebar:hover{color:#fff}
+.sidebar .sidebar-credit .tiny{font-size:.62rem;opacity:.55}
+
+/* backup size comparison */
+.size-compare{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0;text-align:center}
+.size-compare>div{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:8px 6px}
+.size-compare span{display:block;font-size:.64rem;text-transform:uppercase;letter-spacing:.05em}
+.size-compare strong{display:block;margin-top:3px;font-size:.9rem}
+.size-compare .ok-text{color:var(--ok)}
+@media (max-width:560px){.size-compare{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
@@ -822,6 +843,7 @@ body.readonly .card:has(.quick-add){display:none!important}
     <div class="sidebar-foot">
       <button class="btn btn-ghost btn-block" id="btn-demo" type="button">Load sample trip</button>
       <span class="tiny muted">Data stays in this browser</span>
+      <div class="sidebar-credit" id="sidebar-credit"></div>
     </div>
   </aside>
 
@@ -852,6 +874,8 @@ body.readonly .card:has(.quick-add){display:none!important}
       <span id="stamp-text">Travel Itinerary Builder v3.0</span>
       <span class="dot">•</span>
       <span>Works offline · Data stored locally in this browser</span>
+      <span class="dot" id="credit-dot">•</span>
+      <span id="credit-foot"></span>
     </footer>
   </div>
 </div>
@@ -899,10 +923,12 @@ body.readonly .card:has(.quick-add){display:none!important}
     bell: '<path d="M18 16V11a6 6 0 1 0-12 0v5l-2 3h16z"/><path d="M10 22h4"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
     camera: '<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    heart: '<path d="M12 20s-7-4.3-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.7-7 9-7 9z"/>',
     apple: '<path d="M15.6 12.4c0-1.9 1.5-2.8 1.6-2.9-.9-1.3-2.3-1.5-2.8-1.5-1.2-.1-2.3.7-2.9.7-.6 0-1.5-.7-2.5-.7-1.3 0-2.5.8-3.1 1.9-1.3 2.3-.3 5.7 1 7.6.6.9 1.4 1.9 2.4 1.9s1.4-.6 2.6-.6 1.5.6 2.5.6 1.7-.9 2.3-1.8c.7-1 1-2 1-2.1-.1 0-2.1-.8-2.1-3.1z"/><path d="M13.8 6.5c.5-.6.9-1.5.8-2.4-.8 0-1.7.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.7-.5 2.3-1.2z"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
     camera: '<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    heart: '<path d="M12 20s-7-4.3-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.7-7 9-7 9z"/>',
     apple: '<path d="M15.6 12.4c0-1.9 1.5-2.8 1.6-2.9-.9-1.3-2.3-1.5-2.8-1.5-1.2-.1-2.3.7-2.9.7-.6 0-1.5-.7-2.5-.7-1.3 0-2.5.8-3.1 1.9-1.3 2.3-.3 5.7 1 7.6.6.9 1.4 1.9 2.4 1.9s1.4-.6 2.6-.6 1.5.6 2.5.6 1.7-.9 2.3-1.8c.7-1 1-2 1-2.1-.1 0-2.1-.8-2.1-3.1z"/><path d="M13.8 6.5c.5-.6.9-1.5.8-2.4-.8 0-1.7.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.7-.5 2.3-1.2z"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
@@ -2883,7 +2909,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.8.0';
+  APP.version = '3.9.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -3520,6 +3546,7 @@ body.readonly .card:has(.quick-add){display:none!important}
     }).then(function (ok) {
       // register the service worker on every load (PWA install + offline shell)
       if (APP.setupServiceWorker) APP.setupServiceWorker();
+      if (APP.renderCredit) APP.renderCredit();
       const st = U.byId('stamp-text');
       if (st) st.textContent = 'Travel Itinerary Builder v' + APP.version + ' · ' + APP.built + ' · ' + (AUTH.mode === 'server' ? 'server accounts' : 'local accounts');
       if (ok) return APP.startSession(AUTH.user);
@@ -8260,11 +8287,13 @@ body.readonly .card:has(.quick-add){display:none!important}
       'section{break-inside:avoid;page-break-inside:avoid}h1,h2{break-after:avoid}' +
       '.foot{margin-top:20px;border-top:1px solid #dbe4ee;padding-top:6px;font-size:8.6pt;color:#7b8a99}' +
       '@media print{body{padding:0}}' +
+      '.credit{opacity:.75;font-size:11px}' +
       '</style></head><body>' +
       (model.header ? '<div class="foot" style="border:0;margin:0 0 8px">' + esc(model.header) + '</div>' : '') +
       (model.cover ? '<img class="cover" src="' + model.cover + '" alt="">' : '') +
       '<h1>' + esc(model.title) + '</h1><div class="sub">' + esc(model.subtitle) + '</div>' + body +
-      '<div class="foot">' + esc(model.footer) + ' · generated ' + esc(model.generatedAt.toLocaleString('en-IN')) + '</div>' +
+      '<div class="foot">' + esc(model.footer) + ' · generated ' + esc(model.generatedAt.toLocaleString('en-IN')) +
+        (APP.creditText && APP.creditText() ? '<br><span class="credit">' + esc(APP.creditText()) + '</span>' : '') + '</div>' +
       '</body></html>';
   };
 
@@ -10450,6 +10479,248 @@ body.readonly .card:has(.quick-add){display:none!important}
 })();
 
 
+/* ---------- photoBackup.js ---------- */
+/* =====================================================================
+   Photos are kept out of backups — and users are told so, up front
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U;
+  const IO = APP.IO;
+  APP.actions = APP.actions || {};
+  if (!IO || !IO.export) return;   // must load after io2.js
+
+  /** Remove every photo from a trip clone; returns { trip, removed }. */
+  APP.stripPhotos = function (trip) {
+    const copy = U.clone(trip);
+    let removed = 0;
+    const drop = function (list) {
+      (list || []).forEach(function (item) {
+        if (!item) return;
+        if (Array.isArray(item.photos) && item.photos.length) {
+          removed += item.photos.length;      // the cover is already in the array
+          item.photos = [];
+        } else if (item.photo) {
+          removed++;
+        }
+        item.photo = '';
+      });
+    };
+    if (Array.isArray(copy.gallery)) { removed += copy.gallery.length; copy.gallery = []; }
+    drop(copy.days);
+    (copy.days || []).forEach(function (d) { drop(d.activities); });
+    drop(copy.stays);
+    drop(copy.meals);
+    copy.photosOmitted = removed;
+    return { trip: copy, removed: removed };
+  };
+
+  /** How much a backup saves by leaving the photos out. */
+  APP.photoSpaceSaved = function (sel) {
+    const trips = (sel && sel.trips) || [];
+    const full = JSON.stringify(trips).length;
+    const stripped = JSON.stringify(trips.map(function (t) { return APP.stripPhotos(t).trip; })).length;
+    return { saved: Math.max(0, full - stripped), withPhotos: full, withoutPhotos: stripped };
+  };
+
+  /** How many photos this selection holds. */
+  APP.countPhotos = function (sel) {
+    let n = 0;
+    (sel.trips || []).forEach(function (t) {
+      n += (t.gallery || []).length;
+      n += (t.days || []).filter(function (d) { return d.photo || (d.photos || []).length; }).length;
+      n += APP.allActivities(t).filter(function (a) { return a.photo || (a.photos || []).length; }).length;
+    });
+    return n;
+  };
+
+  /** Collect the actual photo data URLs for a selection. */
+  function collectPhotos(sel) {
+    const out = [];
+    (sel.trips || []).forEach(function (t) {
+      const slug = U.safeFile(t.title || 'trip');
+      (t.gallery || []).forEach(function (g, i) {
+        out.push({ name: slug + '/' + String(i + 1).padStart(3, '0') + (g.caption ? '-' + U.safeFile(g.caption) : '') + '.jpg', src: g.src });
+      });
+      APP.allActivities(t).forEach(function (a) {
+        const list = (a.photos && a.photos.length) ? a.photos : (a.photo ? [{ src: a.photo }] : []);
+        list.forEach(function (p, i) {
+          out.push({ name: slug + '/activities/' + U.safeFile(a.title || 'activity') + '-' + (i + 1) + '.jpg', src: p.src });
+        });
+      });
+    });
+    return out;
+  }
+
+  /** Download all photos as a ZIP of JPEG files (local storage / cloud upload). */
+  APP.downloadPhotos = async function (sel) {
+    const photos = collectPhotos(sel || IO.selection({ scope: 'all', modules: {} }));
+    if (!photos.length) return APP.toast('There are no photos to download.', '', 4000);
+    const files = [];
+    let n = 0;
+    for (const p of photos) {
+      const comma = p.src.indexOf(',');
+      if (comma < 0) continue;
+      const meta = p.src.slice(5, comma);
+      const b64 = p.src.slice(comma + 1);
+      const bytes = meta.indexOf('base64') !== -1
+        ? Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); })
+        : new TextEncoder().encode(decodeURIComponent(b64));
+      files.push({ name: p.name, data: bytes, store: true });
+      n++;
+      if (n % 10 === 0) await new Promise(function (r) { setTimeout(r, 0); });
+    }
+    const readme =
+      'Your photos from Travel Itinerary Builder\n' +
+      '=======================================\n\n' +
+      n + ' photo(s), downloaded ' + new Date().toLocaleString('en-IN') + '.\n\n' +
+      'Backups do not include photos, so keep this folder somewhere safe — your phone, an SD card,\n' +
+      'or a cloud drive (Google Photos, Drive, iCloud, OneDrive).\n';
+    files.push({ name: 'README.txt', data: readme, store: true });
+    const bytes = await IO.zipWrite(files);
+    IO.download(bytes, 'tib-photos-' + U.todayISO() + '.zip', 'application/zip');
+    APP.toast(n + ' photo(s) downloaded as a ZIP.', 'ok', 5000);
+  };
+
+  /**
+   * Shown before any backup is built. Explains that photos stay out of it and
+   * offers to download them first.
+   */
+  APP.photoBackupNotice = function (sel) {
+    const count = APP.countPhotos(sel);
+    const space = APP.photoSpaceSaved(sel);
+    return new Promise(function (resolve) {
+      if (!count) return resolve(true);       // nothing to warn about
+      let done = false;
+      APP.openModal({
+        title: 'Your backup will not include photos',
+        size: 'narrow',
+        body:
+          '<div class="banner" style="margin-bottom:12px">' + APP.ico('image') +
+            '<div><strong>' + count + ' photo' + (count === 1 ? '' : 's') + '</strong> stay on this device and are left out of the backup file.</div></div>' +
+          '<p class="small">A backup contains your trips, days, activities, travellers, expenses, notes and documents — ' +
+            'everything you typed. Photos are different: they are large files, so they are kept out to keep backups small and quick to restore.</p>' +
+          '<p class="small"><strong>Where your photos live:</strong> in this browser or app on this device. To keep them safe, download them to your ' +
+            'phone or upload them to your own cloud storage (Google Photos, Google Drive, iCloud, OneDrive).</p>' +
+          '<div class="size-compare">' +
+            '<div><span class="tiny muted">Backup without photos</span><strong>' + APP.fmtBytes(space.withoutPhotos) + '</strong></div>' +
+            '<div><span class="tiny muted">Would be with photos</span><strong class="muted">' + APP.fmtBytes(space.withPhotos) + '</strong></div>' +
+            '<div><span class="tiny muted">Space saved</span><strong class="ok-text">' + APP.fmtBytes(space.saved) + '</strong></div>' +
+          '</div>' +
+          '<p class="tiny muted" style="margin-bottom:0">Tip: download them now, then keep the backup and the photo folder together.</p>',
+        footer:
+          '<button class="btn" data-close type="button" data-cancel>Cancel</button>' +
+          '<button class="btn" type="button" data-photos>' + APP.ico('download') + ' Download photos (' + count + ')</button>' +
+          '<button class="btn btn-primary" type="button" data-go>Back up without photos</button>',
+        onMount: function (modal, close) {
+          modal.querySelector('[data-cancel]').addEventListener('click', function () {
+            done = true; close(); resolve(false);
+          });
+          modal.querySelector('[data-go]').addEventListener('click', function () {
+            done = true; close(); resolve(true);
+          });
+          modal.querySelector('[data-photos]').addEventListener('click', async function () {
+            const btn = this;
+            btn.disabled = true;
+            btn.textContent = 'Preparing…';
+            try { await APP.downloadPhotos(sel); } catch (e) { APP.toast(e.message, 'err', 6000); }
+            btn.disabled = false;
+            btn.innerHTML = APP.ico('check') + ' Photos downloaded';
+          });
+          const obs = new MutationObserver(function () {
+            if (!document.body.contains(modal)) {
+              obs.disconnect();
+              if (!done) resolve(false);
+            }
+          });
+          obs.observe(document.body, { childList: true, subtree: true });
+        }
+      });
+    });
+  };
+
+  /* ------------------------------------------- strip photos from backups */
+  const baseExport = IO.export;
+  IO.export = async function (fmt, sel, opts) {
+    // only data backups drop photos; reports and spreadsheets are not backups
+    if (fmt !== 'zip' && fmt !== 'json' && fmt !== 'xml') return baseExport(fmt, sel, opts);
+    let removed = 0;
+    const stripped = {
+      trips: sel.trips.map(function (t) {
+        const r = APP.stripPhotos(t);
+        removed += r.removed;
+        return r.trip;
+      }),
+      modules: sel.modules,
+      scope: sel.scope
+    };
+    const out = await baseExport(fmt, stripped, opts);
+    out.photosOmitted = removed;
+    out.filename = out.filename;   // unchanged
+    if (removed) APP.prefs.lastBackupPhotosOmitted = removed;
+    return out;
+  };
+
+  /* -------------------------------- tell people again on the export page */
+  const baseView = APP.views.io;
+  if (baseView) {
+    APP.views.io = function () {
+      let html = baseView();
+      const sel = IO.selection({ scope: 'all', modules: {} });
+      const n = APP.countPhotos(sel);
+      if (n) {
+        const banner =
+          '<div class="card" style="margin-bottom:16px;border-color:color-mix(in srgb, var(--warn) 45%, var(--line))">' +
+          '<div class="row" style="gap:10px"><span class="ico" style="flex:none">' + APP.ico('image') + '</span>' +
+          '<div style="flex:1 1 260px"><strong>Backups leave photos out</strong>' +
+          '<p class="small muted" style="margin:4px 0 0">You have ' + n + ' photo' + (n === 1 ? '' : 's') + ' in this selection. ' +
+          'They stay on this device — download them or keep them in your cloud storage, because the backup file will not contain them. ' +
+          'Leaving them out keeps the backup small: ' + APP.fmtBytes(APP.photoSpaceSaved(sel).withoutPhotos) + ' instead of ' +
+          APP.fmtBytes(APP.photoSpaceSaved(sel).withPhotos) + '.</p></div>' +
+          '<button class="btn" data-act="io-download-photos">' + APP.ico('download') + ' Download photos</button></div></div>';
+        html = html.replace('<div class="card"', banner + '<div class="card"');
+      }
+      return html;
+    };
+  }
+
+  APP.actions['io-download-photos'] = async function () {
+    const s = IO.selection({ scope: 'all', modules: {} });
+    try { await APP.downloadPhotos(s); } catch (e) { APP.toast(e.message, 'err', 6000); }
+  };
+
+  /* --------------------------- gate the two backup entry points on the notice */
+  const baseQuick = APP.actions['io-quick-backup'];
+  APP.actions['io-quick-backup'] = async function () {
+    const s = IO.selection({ scope: 'all', modules: {} });
+    const go = await APP.photoBackupNotice(s);
+    if (!go) return;
+    return baseQuick();
+  };
+
+  const baseFull = APP.actions['io-backup-full'];
+  if (baseFull) {
+    APP.actions['io-backup-full'] = async function () {
+      const s = IO.selection({ scope: 'all', modules: {} });
+      const go = await APP.photoBackupNotice(s);
+      if (!go) return;
+      return baseFull();
+    };
+  }
+
+  const baseExportAction = APP.actions['io-export'];
+  APP.actions['io-export'] = async function (el) {
+    const fmt = el.dataset.fmt;
+    if (fmt === 'zip' || fmt === 'json') {
+      const s = IO.selection({ scope: 'all', modules: {} });
+      const go = await APP.photoBackupNotice(s);
+      if (!go) return;
+    }
+    return baseExportAction(el);
+  };
+})();
+
+
 /* ---------- settings2.js ---------- */
 /* =====================================================================
    Settings v2 — appearance studio, saved themes, formats, notifications
@@ -10640,6 +10911,23 @@ body.readonly .card:has(.quick-add){display:none!important}
       '</div><p class="tiny muted" style="margin-top:8px" id="install-state"></p></div>';
 
     /* about */
+    /* designed-by credit */
+    const cr = APP.credit();
+    html += '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Designed by</h2>' +
+      '<span class="spacer"></span><span class="chip">' + (cr.show ? 'shown' : 'hidden') + '</span></div>' +
+      '<p class="small muted" style="margin:0 0 10px">This credit appears at the bottom of the menu, in the footer and on exported reports.</p>' +
+      '<div class="form-grid">' +
+        '<div class="field"><label for="credit-role">Label</label><input type="text" id="credit-role" value="' + U.attr(cr.role) + '" placeholder="Designed &amp; built by"></div>' +
+        '<div class="field"><label for="credit-name">Name</label><input type="text" id="credit-name" value="' + U.attr(cr.name) + '" placeholder="Your name"></div>' +
+        '<div class="field span2"><label for="credit-link">Link (optional)</label><input type="text" id="credit-link" value="' + U.attr(cr.link) + '" placeholder="mailto:you@example.com or https://…"></div>' +
+        '<label class="checkline span2"><input type="checkbox" id="credit-show"' + (cr.show ? ' checked' : '') + '> Show the credit in the app and in exports</label>' +
+      '</div>' +
+      '<div class="row" style="gap:8px;margin-top:10px">' +
+        '<button class="btn btn-primary" data-act="credit-save">Save credit</button>' +
+        '<button class="btn" data-act="credit-reset">Reset to default</button>' +
+        '<span class="spacer"></span><span class="small muted">Preview: ' + APP.creditLine({ short: false }) + '</span>' +
+      '</div></div>';
+
     html += '<div class="split"><div class="card"><div class="card-head"><h2>About</h2></div><dl class="kv">' +
       '<dt>Version</dt><dd>v' + APP.version + ' · ' + APP.built + '</dd>' +
       '<dt>Schema</dt><dd>v' + APP.SCHEMA + '</dd>' +
@@ -10648,6 +10936,7 @@ body.readonly .card:has(.quick-add){display:none!important}
       '<dt>PDF</dt><dd>' + (window.jspdf ? 'jsPDF' : 'Print fallback') + '</dd>' +
       '<dt>ZIP</dt><dd>' + (typeof CompressionStream !== 'undefined' ? 'CompressionStream' : 'Stored (no compression)') + '</dd>' +
       '<dt>Encryption</dt><dd>' + (window.crypto && crypto.subtle ? 'Web Crypto · AES-256-GCM' : 'Unavailable in this browser') + '</dd>' +
+      '<dt>Designed by</dt><dd>' + U.esc(APP.credit().name) + '</dd>' +
       '</dl></div>' +
       '<div class="card"><div class="card-head"><h2>Online features</h2></div>' +
       '<p class="small muted">Everything else works offline. These need a connection and fail with a clear message:</p>' +
@@ -12356,6 +12645,99 @@ body.readonly .card:has(.quick-add){display:none!important}
     const micBtn = U.byId('assist-mic');
     if (micBtn) micBtn.classList.remove('recording');
     APP.toast(message || 'Could not hear that.', 'err', 5000);
+  };
+})();
+
+
+/* ---------- credit.js ---------- */
+/* =====================================================================
+   "Designed by" credit — shown in the sidebar, the footer and exports
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U;
+
+  const DEFAULTS = {
+    creditShow: true,
+    creditName: 'Denny Sonkusale',
+    creditLink: 'mailto:denny@sonkusale.in',
+    creditRole: 'Designed & built by'
+  };
+
+  APP.creditDefaults = DEFAULTS;
+
+  APP.credit = function () {
+    const p = APP.prefs || {};
+    return {
+      show: p.creditShow !== false,
+      name: (p.creditName || DEFAULTS.creditName).trim(),
+      link: (p.creditLink || '').trim(),
+      role: (p.creditRole || DEFAULTS.creditRole).trim()
+    };
+  };
+
+  function mark() {
+    return '<span class="credit-mark" aria-hidden="true">' + APP.ico('heart') + '</span>';
+  }
+
+  APP.creditLine = function (opts) {
+    opts = opts || {};
+    const c = APP.credit();
+    if (!c.show) return '';
+    const label = opts.short ? c.name : c.role + ' ' + c.name;
+    const inner = mark() + '<span>' + U.esc(label) + '</span>';
+    if (c.link) {
+      return '<a class="credit-line' + (opts.cls ? ' ' + opts.cls : '') + '" href="' + U.attr(c.link) +
+        '" target="_blank" rel="noopener noreferrer">' + inner + '</a>';
+    }
+    return '<span class="credit-line' + (opts.cls ? ' ' + opts.cls : '') + '">' + inner + '</span>';
+  };
+
+  APP.renderCredit = function () {
+    const side = U.byId('sidebar-credit');
+    if (side) {
+      side.innerHTML = APP.credit().show
+        ? APP.creditLine({ cls: 'in-sidebar' }) + '<span class="tiny muted">v' + U.esc(APP.version) + '</span>'
+        : '<span class="tiny muted">v' + U.esc(APP.version) + '</span>';
+    }
+    const foot = U.byId('credit-foot');
+    const dot = U.byId('credit-dot');
+    const c = APP.credit();
+    if (foot) foot.innerHTML = c.show ? APP.creditLine({ cls: 'in-footer' }) : '';
+    if (dot) dot.hidden = !c.show;
+  };
+
+  /** One line for report/PDF exports, plain text. */
+  APP.creditText = function () {
+    const c = APP.credit();
+    if (!c.show) return '';
+    return c.role + ' ' + c.name + (c.link && c.link.indexOf('mailto:') === 0 ? ' · ' + c.link.replace('mailto:', '') : '');
+  };
+
+  APP.actions = APP.actions || {};
+  APP.actions['credit-save'] = function () {
+    const name = U.byId('credit-name');
+    const link = U.byId('credit-link');
+    const role = U.byId('credit-role');
+    const show = U.byId('credit-show');
+    APP.prefs.creditName = (name ? name.value : '').trim() || DEFAULTS.creditName;
+    APP.prefs.creditLink = (link ? link.value : '').trim();
+    APP.prefs.creditRole = (role ? role.value : '').trim() || DEFAULTS.creditRole;
+    APP.prefs.creditShow = !!(show && show.checked);
+    APP.savePrefs();
+    APP.renderCredit();
+    APP.toast('Credit updated.', 'ok');
+  };
+
+  APP.actions['credit-reset'] = function () {
+    APP.prefs.creditName = DEFAULTS.creditName;
+    APP.prefs.creditLink = DEFAULTS.creditLink;
+    APP.prefs.creditRole = DEFAULTS.creditRole;
+    APP.prefs.creditShow = true;
+    APP.savePrefs();
+    APP.renderCredit();
+    APP.renderView();
+    APP.toast('Credit reset.', 'ok');
   };
 })();
 

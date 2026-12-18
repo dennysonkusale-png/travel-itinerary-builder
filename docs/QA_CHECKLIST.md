@@ -164,6 +164,18 @@
 | 109 | Activity photos also appear in the gallery | Pass |
 | 110 | Storage usage is reported in the header | Pass |
 
+### Credit and photo-free backups (v3.9.0)
+| # | Check | Result |
+|---|---|---|
+| 111 | “Designed by” appears in the sidebar, the footer and Settings | Pass |
+| 112 | Editing label/name/link updates it everywhere; it can be hidden | Pass |
+| 113 | Exported HTML/PDF reports carry the credit line | Pass |
+| 114 | A JSON backup contains no `data:image` payloads | Pass |
+| 115 | A ZIP backup contains no photo files | Pass |
+| 116 | A popup before every backup explains photos are excluded, with the size saved | Pass |
+| 117 | The popup can download all photos as their own ZIP | Pass |
+| 118 | Cancelling the popup stops the backup | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.
