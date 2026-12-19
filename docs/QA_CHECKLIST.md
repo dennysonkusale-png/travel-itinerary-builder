@@ -176,6 +176,16 @@
 | 117 | The popup can download all photos as their own ZIP | Pass |
 | 118 | Cancelling the popup stops the backup | Pass |
 
+### Photo reminders and the full archive (v3.10.0)
+| # | Check | Result |
+|---|---|---|
+| 119 | The 30-day reminder is due when photos were never downloaded | Pass |
+| 120 | It shows on the Dashboard and in the Gallery | Pass |
+| 121 | “Remind me in 7 days” hides it; it returns after 30 days | Pass |
+| 122 | The full archive holds trips.json, photos/ and photos/index.json | Pass |
+| 123 | Building the archive counts as a photo download (resets the reminder) | Pass |
+| 124 | Restoring the archive puts gallery and activity photos back | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

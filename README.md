@@ -160,6 +160,15 @@ The default is *Designed & built by Denny Sonkusale*.
 - Activities and days hold **several photos each** (the first is the cover), and they all appear in the gallery under *Photos on activities* / *Photos by day*.
 - If the device runs out of space the upload stops cleanly: the photos already added are kept and the app says how many, suggesting a ZIP backup.
 
+### Reminders and a full copy when you want one
+
+- If photos have not been downloaded for **30 days** (or ever), a card appears on the Dashboard and in
+  the Gallery: *Keep your photos safe* — with **Download photos**, **Remind me in 7 days** and
+  **Do not remind me**. The switch and the last-download date live in Settings → Photo reminders.
+- **Full copy with photos** (Import / Export) builds one larger ZIP with the backup plus every photo as
+  a normal JPEG in `photos/<trip>/`, and a `photos/index.json` saying which photo belongs to which trip
+  and activity. Restoring that archive puts the photos back where they were.
+
 ### Photos stay out of backups
 
 Backups (ZIP and JSON) deliberately **do not contain photos** — they hold everything you typed: trips,

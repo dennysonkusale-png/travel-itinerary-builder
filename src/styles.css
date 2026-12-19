@@ -805,3 +805,8 @@ body.readonly .card:has(.quick-add){display:none!important}
 .size-compare strong{display:block;margin-top:3px;font-size:.9rem}
 .size-compare .ok-text{color:var(--ok)}
 @media (max-width:560px){.size-compare{grid-template-columns:1fr}}
+
+/* photo reminder */
+.reminder-card{border-color:color-mix(in srgb, var(--warn) 45%, var(--line));
+  background:linear-gradient(180deg, color-mix(in srgb, var(--warn) 8%, transparent), transparent)}
+.reminder-card .ico svg{color:var(--warn)}

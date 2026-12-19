@@ -195,7 +195,9 @@
           'They stay on this device — download them or keep them in your cloud storage, because the backup file will not contain them. ' +
           'Leaving them out keeps the backup small: ' + APP.fmtBytes(APP.photoSpaceSaved(sel).withoutPhotos) + ' instead of ' +
           APP.fmtBytes(APP.photoSpaceSaved(sel).withPhotos) + '.</p></div>' +
-          '<button class="btn" data-act="io-download-photos">' + APP.ico('download') + ' Download photos</button></div></div>';
+          '<button class="btn" data-act="io-download-photos">' + APP.ico('download') + ' Download photos</button>' +
+          '<button class="btn" data-act="io-full-archive" title="One large ZIP with the backup and every photo">' +
+            APP.ico('archive') + ' Full copy with photos</button></div></div>';
         html = html.replace('<div class="card"', banner + '<div class="card"');
       }
       return html;
@@ -236,4 +238,250 @@
     }
     return baseExportAction(el);
   };
+})();
+
+/* =====================================================================
+   Full copy with photos, and a 30-day nudge to download them
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U, IO = APP.IO;
+  if (!IO || !IO.zipWrite) return;
+  APP.actions = APP.actions || {};
+
+  const REMIND_DAYS = 30;
+  const SNOOZE_DAYS = 7;
+
+  function daysSince(iso) {
+    if (!iso) return Infinity;
+    const then = new Date(iso).getTime();
+    if (!isFinite(then)) return Infinity;
+    return Math.floor((Date.now() - then) / 86400000);
+  }
+
+  APP.photoReminderDue = function () {
+    const p = APP.prefs || {};
+    if (p.photoReminderOff) return false;
+    const trip = APP.activeTrip();
+    const anyPhotos = (APP.trips || []).some(function (t) {
+      return (t.gallery || []).length || APP.allActivities(t).some(function (a) { return a.photo || (a.photos || []).length; });
+    });
+    if (!anyPhotos) return false;
+    if (p.photoReminderSnoozedAt && daysSince(p.photoReminderSnoozedAt) < SNOOZE_DAYS) return false;
+    const last = p.lastPhotoDownload || null;
+    return daysSince(last) >= REMIND_DAYS;
+  };
+
+  APP.photoReminderBanner = function () {
+    if (!APP.photoReminderDue()) return '';
+    const last = APP.prefs.lastPhotoDownload;
+    const since = last ? 'You last downloaded them ' + daysSince(last) + ' days ago.' : 'You have not downloaded them yet.';
+    return '<div class="card reminder-card" style="margin-bottom:16px">' +
+      '<div class="row" style="gap:10px"><span class="ico" style="flex:none">' + APP.ico('image') + '</span>' +
+      '<div style="flex:1 1 260px"><strong>Keep your photos safe</strong>' +
+      '<p class="small muted" style="margin:4px 0 0">' + U.esc(since) + ' Backups leave photos out, so they live only on this device — ' +
+      'download them, or upload them to your cloud storage.</p></div></div>' +
+      '<div class="row" style="gap:8px;margin-top:10px">' +
+        '<button class="btn btn-primary" data-act="photos-download-now">' + APP.ico('download') + ' Download photos</button>' +
+        '<button class="btn" data-act="photos-remind-later">Remind me in ' + SNOOZE_DAYS + ' days</button>' +
+        '<button class="btn btn-ghost" data-act="photos-remind-off">Do not remind me</button>' +
+      '</div></div>';
+  };
+
+  APP.actions['photos-download-now'] = async function () {
+    const s = IO.selection({ scope: 'all', modules: {} });
+    try {
+      await APP.downloadPhotos(s);
+      APP.prefs.lastPhotoDownload = new Date().toISOString();
+      APP.prefs.photoReminderSnoozedAt = null;
+      APP.savePrefs();
+      APP.renderView();
+    } catch (e) { APP.toast(e.message, 'err', 6000); }
+  };
+  APP.actions['photos-remind-later'] = function () {
+    APP.prefs.photoReminderSnoozedAt = new Date().toISOString();
+    APP.savePrefs();
+    APP.renderView();
+    APP.toast('We will remind you again in ' + SNOOZE_DAYS + ' days.', 'ok');
+  };
+  APP.actions['photos-remind-off'] = function () {
+    APP.prefs.photoReminderOff = true;
+    APP.savePrefs();
+    APP.renderView();
+    APP.toast('Reminders off. You can turn them back on in Settings.', '', 4000);
+  };
+  APP.actions['photos-remind-on'] = function () {
+    APP.prefs.photoReminderOff = false;
+    APP.prefs.photoReminderSnoozedAt = null;
+    APP.savePrefs();
+    APP.renderView();
+    APP.toast('Reminders on.', 'ok');
+  };
+
+  /** Show the banner in the gallery and on the dashboard. */
+  const baseGallery = APP.views.gallery;
+  APP.views.gallery = function () {
+    let html = baseGallery();
+    const banner = APP.photoReminderBanner();
+    if (banner) html = html.replace('<div class="card"', banner + '<div class="card"');
+    return html;
+  };
+  const baseDashboard = APP.views.dashboard;
+  if (baseDashboard) {
+    APP.views.dashboard = function () {
+      let html = baseDashboard();
+      const banner = APP.photoReminderBanner();
+      if (banner) {
+        const i = html.indexOf('<div class="split"');
+        html = i >= 0 ? html.slice(0, i) + banner + html.slice(i) : banner + html;
+      }
+      return html;
+    };
+  }
+
+  /* --------------------------------------------- full archive, photos inside */
+  APP.downloadFullArchive = async function (sel) {
+    sel = sel || IO.selection({ scope: 'all', modules: {} });
+    const photos = [];
+    (sel.trips || []).forEach(function (t) {
+      const slug = U.safeFile(t.title || 'trip');
+      (t.gallery || []).forEach(function (g, i) {
+        photos.push({ tripId: t.id, file: 'photos/' + slug + '/' + String(i + 1).padStart(3, '0') + '.jpg',
+          caption: g.caption || '', date: g.date || '', dayId: g.dayId || '', src: g.src });
+      });
+      APP.allActivities(t).forEach(function (a) {
+        const list = (a.photos && a.photos.length) ? a.photos : (a.photo ? [{ src: a.photo }] : []);
+        list.forEach(function (p, i) {
+          photos.push({ tripId: t.id, activityId: a.id, file: 'photos/' + slug + '/activities/' + U.safeFile(a.title || 'activity') + '-' + (i + 1) + '.jpg',
+            caption: p.caption || a.title || '', src: p.src });
+        });
+      });
+    });
+
+    const stripped = { trips: sel.trips.map(function (t) { return APP.stripPhotos(t).trip; }), modules: sel.modules, scope: sel.scope };
+    const files = [];
+    const index = [];
+    for (const p of photos) {
+      const comma = p.src.indexOf(',');
+      if (comma < 0) continue;
+      const meta = p.src.slice(5, comma);
+      const b64 = p.src.slice(comma + 1);
+      const bytes = meta.indexOf('base64') !== -1
+        ? Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); })
+        : new TextEncoder().encode(decodeURIComponent(b64));
+      files.push({ name: p.file, data: bytes, store: true });
+      index.push({ tripId: p.tripId, activityId: p.activityId || null, dayId: p.dayId || null,
+        caption: p.caption, date: p.date, file: p.file });
+    }
+
+    const manifest = {
+      app: 'Travel Itinerary Builder',
+      app_version: APP.version,
+      schema_version: APP.SCHEMA,
+      format: 'tib-backup',
+      backup_date: new Date().toISOString(),
+      scope: sel.scope,
+      counts: IO.counts(stripped),
+      photos_included: true,
+      photo_count: index.length,
+      encrypted: false,
+      files: []
+    };
+    const tripsJson = JSON.stringify(stripped.trips, null, 2);
+    manifest.files.push({ path: 'trips.json', bytes: IO.bytes(tripsJson).length, sha256: await IO.sha256(IO.bytes(tripsJson)) });
+    const readme =
+      'Travel Itinerary Builder — full copy with photos\n' +
+      '================================================\n\n' +
+      'trips.json    your trips, days, activities, expenses and notes\n' +
+      'photos/       every photo as a normal JPEG, filed by trip\n' +
+      'photos/index.json  which photo belongs to which trip and activity\n\n' +
+      'This archive can be restored in the app (Import / Export → Restore backup):\n' +
+      'the trips come back and the photos are put back where they belong.\n\n' +
+      'Created ' + new Date().toLocaleString('en-IN') + ' · ' + index.length + ' photo(s).\n';
+    const bytes = await IO.zipWrite(
+      [{ name: 'manifest.json', data: JSON.stringify(manifest, null, 2) },
+       { name: 'trips.json', data: tripsJson },
+       { name: 'photos/index.json', data: JSON.stringify(index, null, 2) },
+       { name: 'README.txt', data: readme }]
+        .concat(files)
+    );
+    IO.download(bytes, 'tib-full-with-photos-' + U.todayISO() + '.zip', 'application/zip');
+    APP.prefs.lastPhotoDownload = new Date().toISOString();
+    APP.savePrefs();
+    APP.toast('Full copy downloaded — ' + index.length + ' photo(s) inside.', 'ok', 5000);
+  };
+
+  APP.actions['io-full-archive'] = async function () {
+    const sel = IO.selection({ scope: 'all', modules: {} });
+    try {
+      APP.toast('Building the full archive…');
+      await APP.downloadFullArchive(sel);
+      APP.renderView();
+    } catch (e) {
+      APP.toast('Could not build the archive: ' + e.message, 'err', 7000);
+    }
+  };
+
+  /* ------------------------- restoring an archive puts the photos back */
+  const baseOpen = IO.openBackup;
+  IO.openBackup = async function (bytes, password) {
+    const res = await baseOpen(bytes, password);
+    try {
+      const entries = await IO.zipRead(bytes);
+      const map = {};
+      entries.forEach(function (e) { map[e.name] = e.data; });
+      const indexRaw = map['photos/index.json'];
+      if (!indexRaw) return res;
+      const index = JSON.parse(IO.text(indexRaw));
+      const byTrip = {};
+      index.forEach(function (item) {
+        const data = map[item.file];
+        if (!data) return;
+        const b64 = btoa(String.fromCharCode.apply(null, data));
+        (byTrip[item.tripId] = byTrip[item.tripId] || []).push(Object.assign({}, item, { src: 'data:image/jpeg;base64,' + b64 }));
+      });
+      res.trips.forEach(function (t) {
+        const list = byTrip[t.id];
+        if (!list || !list.length) return;
+        t.gallery = t.gallery || [];
+        list.filter(function (p) { return !p.activityId; }).forEach(function (p) {
+          t.gallery.push({ id: U.uid('ph'), src: p.src, caption: p.caption || '', date: p.date || U.todayISO(), dayId: p.dayId || '' });
+        });
+        const acts = {};
+        APP.allActivities(t).forEach(function (a) { acts[a.id] = a; });
+        list.filter(function (p) { return p.activityId; }).forEach(function (p) {
+          const a = acts[p.activityId];
+          if (!a) return;
+          a.photos = a.photos || [];
+          a.photos.push({ id: U.uid('ph'), src: p.src, caption: p.caption || '' });
+          if (!a.photo) a.photo = p.src;
+        });
+        res.warnings.push('Photos for “' + (t.title || 'trip') + '” were restored from the archive.');
+      });
+      res.photosRestored = Object.keys(byTrip).reduce(function (s, k) { return s + byTrip[k].length; }, 0);
+    } catch (e) {
+      res.warnings.push('The photos in this archive could not be read: ' + e.message);
+    }
+    return res;
+  };
+
+  /* ------------------------------- settings switch + export page button */
+  const baseSettings = APP.views.settings;
+  if (baseSettings) {
+    APP.views.settings = function () {
+      let html = baseSettings();
+      const off = !!(APP.prefs.photoReminderOff);
+      const last = APP.prefs.lastPhotoDownload;
+      const card = '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Photo reminders</h2>' +
+        '<span class="spacer"></span><span class="chip">' + (off ? 'off' : 'every ' + REMIND_DAYS + ' days') + '</span></div>' +
+        '<p class="small muted" style="margin:0 0 8px">Photos are not in backups, so the app nudges you to download them. ' +
+        (last ? 'Last download: ' + U.fmtDate(last.slice(0, 10)) + '.' : 'You have not downloaded them yet.') + '</p>' +
+        '<div class="row" style="gap:8px">' +
+          '<button class="btn" data-act="photos-download-now">' + APP.ico('download') + ' Download photos now</button>' +
+          (off ? '<button class="btn" data-act="photos-remind-on">Turn reminders on</button>'
+               : '<button class="btn" data-act="photos-remind-off">Turn reminders off</button>') +
+        '</div></div>';
+      return html + card;
+    };
+  }
 })();
