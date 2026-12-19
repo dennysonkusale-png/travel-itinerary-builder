@@ -180,14 +180,29 @@
       '<button class="btn btn-sm btn-block" data-act="new-activity" data-day="' + U.attr(day.id) + '">' + APP.ico('plus') + ' Full activity form</button>' +
       '</div></div>';
 
-    html += '<div class="card"><div class="card-head"><h2>Daily summary</h2></div>' +
+    const expensesToday = (t.expenses || []).filter(function (e) { return String(e.date || '') === String(day.date); });
+    const spentToday = expensesToday.reduce(function (sum, e) { return sum + U.num(e.amount); }, 0);
+    html += '<div class="card"><div class="card-head"><h2>Daily summary</h2>' +
+      '<span class="spacer"></span><span class="chip">' + U.money(spentToday, t.currency) + ' spent</span></div>' +
       '<dl class="kv" style="gap:6px 12px">' +
         '<dt>Activities</dt><dd>' + acts.length + '</dd>' +
         '<dt>Completed</dt><dd>' + doneCount + ' of ' + acts.length + '</dd>' +
         '<dt>Estimated cost</dt><dd>' + U.money(dayCost + mealCost, t.currency) + '</dd>' +
+        '<dt>Spent this day</dt><dd>' + (spentToday
+          ? '<strong>' + U.money(spentToday, t.currency) + '</strong>' +
+            (expensesToday.length ? ' <span class="tiny muted">(' + expensesToday.length + ' expense' + (expensesToday.length === 1 ? '' : 's') + ')</span>' : '')
+          : '<span class="muted">Nothing logged yet</span>') + '</dd>' +
         '<dt>Meals planned</dt><dd>' + mealsToday.length + '</dd>' +
         '<dt>Day budget</dt><dd>' + (U.num(t.dailyBudget) ? U.money(t.dailyBudget, t.currency) : '—') + '</dd>' +
+        (U.num(t.dailyBudget)
+          ? '<dt>Left for this day</dt><dd>' + U.money(U.num(t.dailyBudget) - spentToday, t.currency) + '</dd>'
+          : '') +
       '</dl>' +
+      '<div class="row" style="gap:8px;margin-top:10px">' +
+        '<button class="btn btn-sm" data-act="add-expense-today" data-date="' + U.attr(day.date) + '">' +
+          APP.ico('wallet') + ' Log an expense for this day</button>' +
+        (expensesToday.length ? '<button class="btn btn-sm" data-act="goto" data-route="budget">See the day in Budget</button>' : '') +
+      '</div>' +
       '<div class="progress" style="margin-top:12px"><i style="width:' + (acts.length ? Math.round(doneCount / acts.length * 100) : 0) + '%"></i></div>' +
       '<div class="tiny muted" style="margin-top:5px">' + (acts.length ? Math.round(doneCount / acts.length * 100) : 0) + '% of today complete</div>' +
       '</div>';

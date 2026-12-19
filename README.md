@@ -151,6 +151,16 @@ A small credit sits at the bottom of the menu and in the app footer, and it is p
 exported HTML/PDF reports. Change the label, name and link — or hide it — in **Settings → Designed by**.
 The default is *Designed & built by Denny Sonkusale*.
 
+## Daily spending totals
+
+- The **Daily summary** on the itinerary shows *Spent this day* — the total of every expense logged with
+  that date, with the count, how much is left of the day budget, and a **Log an expense for this day**
+  button that opens the form already dated.
+- **Budget → Day by day** lists each date with *Planned* (estimates on that day's activities and meals),
+  *Spent* (what you logged) and *Under / over*, ending in a **Total** row — planned, spent and the
+  difference for the whole trip.
+- The header chip on each day also shows the day's spend, so you see it without opening Budget.
+
 ## Photos and memories
 
 - **Add many at once** — pick a whole trip in one go, drag a folder of files onto the page, or use *Take a photo* on the phone.

@@ -810,3 +810,12 @@ body.readonly .card:has(.quick-add){display:none!important}
 .reminder-card{border-color:color-mix(in srgb, var(--warn) 45%, var(--line));
   background:linear-gradient(180deg, color-mix(in srgb, var(--warn) 8%, transparent), transparent)}
 .reminder-card .ico svg{color:var(--warn)}
+
+/* day-by-day budget table */
+.table-wrap{overflow-x:auto}
+.table{width:100%;border-collapse:collapse;font-size:.86rem}
+.table th,.table td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.table th{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700}
+.table td.num,.table th.num{text-align:right;font-variant-numeric:tabular-nums}
+.table tr.total td{border-top:2px solid var(--line);border-bottom:0;background:var(--panel-2)}
+.table td.neg{color:var(--danger)}

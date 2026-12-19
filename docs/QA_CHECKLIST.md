@@ -186,6 +186,17 @@
 | 123 | Building the archive counts as a photo download (resets the reminder) | Pass |
 | 124 | Restoring the archive puts gallery and activity photos back | Pass |
 
+### Daily expense totals (v3.11.0)
+| # | Check | Result |
+|---|---|---|
+| 125 | A day total sums only that day's expenses (₹800 on day 1, ₹3,300 on day 2) | Pass |
+| 126 | Day totals group newest first | Pass |
+| 127 | The Daily summary shows “Spent this day” with the count | Pass |
+| 128 | “Left for this day” appears when a daily budget is set | Pass |
+| 129 | “Log an expense for this day” opens the form pre-dated | Pass |
+| 130 | Budget → Day by day lists planned, spent and under/over per date | Pass |
+| 131 | The table's total row matches the actual spending (₹4,700) | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

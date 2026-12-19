@@ -664,6 +664,26 @@
     });
   };
 
+  /** Money actually spent on a given date (expenses carry a date). */
+  APP.spentOn = function (trip, date) {
+    if (!trip || !date) return 0;
+    return (trip.expenses || []).reduce(function (sum, e) {
+      return sum + (String(e.date || '') === String(date) ? U.num(e.amount) : 0);
+    }, 0);
+  };
+
+  /** Everything spent, grouped by date, newest first. */
+  APP.spentByDay = function (trip) {
+    const map = {};
+    (trip && trip.expenses || []).forEach(function (e) {
+      const d = String(e.date || '').slice(0, 10) || 'undated';
+      map[d] = (map[d] || 0) + U.num(e.amount);
+    });
+    return Object.keys(map).sort(function (a, b) { return a < b ? 1 : -1; }).map(function (d) {
+      return { date: d, total: map[d] };
+    });
+  };
+
   /* the gallery lives in photos.js (multi-photo upload, lightbox, bulk actions) */
 
   /* ---------------------------------------------------------------- budget */
@@ -709,6 +729,42 @@
           }).join('')
         : '<p class="small muted">No expenses recorded yet.</p>') +
       '</div></div></div>';
+
+    // day by day: planned against what was actually spent, with a total row
+    const byDay = APP.spentByDay(t);
+    const plannedByDay = {};
+    (t.days || []).forEach(function (d) {
+      const acts = (d.activities || []).reduce(function (sum, a) { return sum + U.num(a.actCost || a.estCost); }, 0);
+      const meals = (t.meals || []).filter(function (m) { return String(m.date || '') === String(d.date); })
+        .reduce(function (sum, m) { return sum + U.num(m.estCost); }, 0);
+      plannedByDay[d.date] = acts + meals;
+    });
+    const dayDates = Array.from(new Set(
+      Object.keys(plannedByDay).concat(byDay.map(function (r) { return r.date; }))
+    )).filter(function (d) { return d && d !== 'undated'; }).sort();
+    if (dayDates.length) {
+      const plannedTotal = Object.keys(plannedByDay).reduce(function (s2, k) { return s2 + plannedByDay[k]; }, 0);
+      html += '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Day by day</h2>' +
+        '<span class="spacer"></span><span class="chip">' + U.money(spent, cur) + ' spent in total</span></div>' +
+        '<div class="table-wrap"><table class="table"><thead><tr>' +
+        '<th>Date</th><th class="num">Planned</th><th class="num">Spent</th><th class="num">Under / over</th></tr></thead><tbody>' +
+        dayDates.map(function (d) {
+          const pl = plannedByDay[d] || 0;
+          const row = byDay.find(function (r) { return r.date === d; });
+          const sp = row ? row.total : 0;
+          const diff = pl - sp;
+          return '<tr><td>' + U.esc(U.fmtDate(d)) + '</td>' +
+            '<td class="num">' + (pl ? U.money(pl, cur) : '—') + '</td>' +
+            '<td class="num"><strong>' + (sp ? U.money(sp, cur) : '—') + '</strong></td>' +
+            '<td class="num' + (diff < 0 ? ' neg' : '') + '">' + ((pl || sp) ? U.money(diff, cur) : '—') + '</td></tr>';
+        }).join('') +
+        '<tr class="total"><td><strong>Total</strong></td>' +
+          '<td class="num">' + U.money(plannedTotal, cur) + '</td>' +
+          '<td class="num"><strong>' + U.money(spent, cur) + '</strong></td>' +
+          '<td class="num">' + U.money(plannedTotal - spent, cur) + '</td></tr>' +
+        '</tbody></table></div>' +
+        '<p class="tiny muted" style="margin:8px 0 0">Spent is what you logged in Expenses; planned is the estimate on that day\'s activities and meals.</p></div>';
+    }
 
     // daily spending
     const daily = {};
@@ -816,6 +872,9 @@
     });
   };
   APP.actions['new-expense'] = function () { APP.expenseForm(null); };
+  APP.actions['add-expense-today'] = function (el) {
+    APP.expenseForm(null, { date: (el && el.dataset.date) || U.todayISO() });
+  };
   APP.actions['edit-expense'] = function (el) { APP.expenseForm(el.dataset.id); };
   APP.actions['del-expense'] = function (el) {
     const t = APP.activeTrip();
