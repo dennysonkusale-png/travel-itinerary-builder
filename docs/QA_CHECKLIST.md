@@ -197,6 +197,16 @@
 | 130 | Budget → Day by day lists planned, spent and under/over per date | Pass |
 | 131 | The table's total row matches the actual spending (₹4,700) | Pass |
 
+### Running total (v3.12.0)
+| # | Check | Result |
+|---|---|---|
+| 132 | A budget/spent/left strip shows under the trip header | Pass |
+| 133 | The strip follows through the trip pages (food, gallery) and links to Budget | Pass |
+| 134 | Saving an expense updates the strip immediately | Pass |
+| 135 | The toast reports the new total and what is left | Pass |
+| 136 | The Dashboard stat is labelled “Actual spending · all trips” with the budget share | Pass |
+| 137 | The Daily summary chip and “Spent this day” row agree | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

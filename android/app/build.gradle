@@ -10,8 +10,8 @@ android {
         applicationId 'com.travelitinerarybuilder.app'
         minSdk 24
         targetSdk 34
-        versionCode 14
-        versionName '3.11.0'
+        versionCode 15
+        versionName '3.12.0'
     }
 
     buildTypes {

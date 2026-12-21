@@ -836,6 +836,23 @@ body.readonly .card:has(.quick-add){display:none!important}
 .table tr.total td{border-top:2px solid var(--line);border-bottom:0;background:var(--panel-2)}
 .table td.neg{color:var(--danger)}
 
+/* running money strip inside a trip */
+.money-strip{display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:relative;
+  padding:10px 12px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;
+  background:var(--panel-2);cursor:pointer;overflow:hidden}
+.money-strip:hover{border-color:color-mix(in srgb, var(--accent) 40%, var(--line))}
+.money-strip.over{border-color:color-mix(in srgb, var(--danger) 45%, var(--line))}
+.ms-item{display:flex;flex-direction:column;gap:1px;min-width:96px}
+.ms-lbl{font-size:.64rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
+.ms-item strong{font-size:.95rem;font-variant-numeric:tabular-nums}
+.ms-item strong.pos{color:var(--ok)}
+.ms-item strong.neg{color:var(--danger)}
+.ms-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--line)}
+.ms-bar i{display:block;height:100%;background:var(--accent)}
+.money-strip.over .ms-bar i{background:var(--danger)}
+.ms-go{margin-left:auto;color:var(--muted);display:grid;place-items:center}
+.money-strip:hover .ms-go{color:var(--accent)}
+
 </style>
 </head>
 <body>
@@ -2923,7 +2940,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.11.0';
+  APP.version = '3.12.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -3980,7 +3997,13 @@ body.readonly .card:has(.quick-add){display:none!important}
       stat('suitcase', 'Total trips', String(trips.length), '') +
       stat('days', 'Planned travel days', String(totalDays), '') +
       stat('wallet', 'Estimated budget', U.money(totalBudget, trips[0] ? trips[0].currency : 'INR'), '') +
-      stat('chart', 'Actual spending', U.money(totalSpent, trips[0] ? trips[0].currency : 'INR'), totalBudget && totalSpent > totalBudget ? 'danger' : 'ok') +
+      '<div class="stat ' + (totalBudget && totalSpent > totalBudget ? 'danger' : 'ok') + '" data-act="goto" data-route="budget" role="button" tabindex="0" title="See every expense">' +
+        '<span class="ico">' + APP.ico('chart') + '</span>' +
+        '<div style="min-width:0"><div class="val">' + U.money(totalSpent, trips[0] ? trips[0].currency : 'INR') + '</div>' +
+        '<div class="lbl">Actual spending · all trips</div>' +
+        '<div class="tiny muted" style="margin-top:2px">' + (totalSpent
+          ? (totalBudget ? Math.round(totalSpent / totalBudget * 100) + '% of the planned budget' : 'logged in expenses')
+          : 'nothing logged yet — add an expense inside a day') + '</div></div></div>' +
       '</div>';
 
     // upcoming + calendar
@@ -4162,6 +4185,25 @@ body.readonly .card:has(.quick-add){display:none!important}
   };
 
   /* ------------------------------------------------------------ trip header */
+  /** Budget · spent · left — always visible inside a trip. */
+  APP.moneyStrip = function (t) {
+    if (!t) return '';
+    const spent = APP.spent(t);
+    const budget = U.num(t.budget);
+    const left = budget - spent;
+    const pct = budget ? Math.min(100, Math.round(spent / budget * 100)) : 0;
+    const over = budget && spent > budget;
+    return '<div class="money-strip' + (over ? ' over' : '') + '" data-act="goto" data-route="budget" role="button" tabindex="0" title="Open Budget & expenses">' +
+      '<div class="ms-item"><span class="ms-lbl">Budget</span><strong>' + U.money(budget, t.currency) + '</strong></div>' +
+      '<div class="ms-item"><span class="ms-lbl">Spent so far</span><strong>' + U.money(spent, t.currency) + '</strong>' +
+        (spent ? ' <span class="tiny muted">' + (t.expenses || []).length + ' entr' + ((t.expenses || []).length === 1 ? 'y' : 'ies') + '</span>' : '') + '</div>' +
+      '<div class="ms-item"><span class="ms-lbl">' + (over ? 'Over budget' : 'Left') + '</span>' +
+        '<strong class="' + (over ? 'neg' : 'pos') + '">' + U.money(Math.abs(left), t.currency) + '</strong></div>' +
+      (budget ? '<div class="ms-bar"><i style="width:' + pct + '%"></i></div>' : '') +
+      '<span class="ms-go">' + APP.ico('arrow-right') + '</span>' +
+      '</div>';
+  };
+
   APP.tripHeader = function (t, opts) {
     opts = opts || {};
     const st = APP.tripStatus(t);
@@ -4193,7 +4235,7 @@ body.readonly .card:has(.quick-add){display:none!important}
           '</div>' +
         '</div>' +
       '</div>' +
-      (opts.hideTabs ? '' : '<div style="padding:12px 14px 14px">' + APP.tripTabs() + '</div>') +
+      (opts.hideTabs ? '' : '<div style="padding:12px 14px 14px">' + APP.moneyStrip(t) + APP.tripTabs() + '</div>') +
       '</section>';
   };
 
@@ -6212,7 +6254,14 @@ body.readonly .card:has(.quick-add){display:none!important}
         target.amount = U.num(vals.amount);
         target.planned = vals.planned === '' ? '' : U.num(vals.planned);
         if (!e) list.push(target);
-        return APP.saveTrip(t).then(function () { APP.renderView(); APP.toast(e ? 'Expense updated.' : 'Expense added.', 'ok'); });
+        return APP.saveTrip(t).then(function () {
+          APP.renderView();
+          const total = APP.spent(t);
+          const budget = U.num(t.budget);
+          const left = budget - total;
+          APP.toast((e ? 'Expense updated' : 'Expense added') + ' — ' + U.money(total, t.currency) + ' spent in total' +
+            (budget ? ' · ' + U.money(Math.abs(left), t.currency) + (left < 0 ? ' over budget' : ' left') : ''), 'ok', 4500);
+        });
       }
     });
   };

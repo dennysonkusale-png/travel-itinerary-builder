@@ -309,7 +309,13 @@
       stat('suitcase', 'Total trips', String(trips.length), '') +
       stat('days', 'Planned travel days', String(totalDays), '') +
       stat('wallet', 'Estimated budget', U.money(totalBudget, trips[0] ? trips[0].currency : 'INR'), '') +
-      stat('chart', 'Actual spending', U.money(totalSpent, trips[0] ? trips[0].currency : 'INR'), totalBudget && totalSpent > totalBudget ? 'danger' : 'ok') +
+      '<div class="stat ' + (totalBudget && totalSpent > totalBudget ? 'danger' : 'ok') + '" data-act="goto" data-route="budget" role="button" tabindex="0" title="See every expense">' +
+        '<span class="ico">' + APP.ico('chart') + '</span>' +
+        '<div style="min-width:0"><div class="val">' + U.money(totalSpent, trips[0] ? trips[0].currency : 'INR') + '</div>' +
+        '<div class="lbl">Actual spending · all trips</div>' +
+        '<div class="tiny muted" style="margin-top:2px">' + (totalSpent
+          ? (totalBudget ? Math.round(totalSpent / totalBudget * 100) + '% of the planned budget' : 'logged in expenses')
+          : 'nothing logged yet — add an expense inside a day') + '</div></div></div>' +
       '</div>';
 
     // upcoming + calendar

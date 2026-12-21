@@ -151,6 +151,20 @@ A small credit sits at the bottom of the menu and in the app footer, and it is p
 exported HTML/PDF reports. Change the label, name and link — or hide it — in **Settings → Designed by**.
 The default is *Designed & built by Denny Sonkusale*.
 
+## The running total follows you
+
+A strip sits under every trip's header — on the itinerary, budget, food, gallery, every trip page:
+
+```
+BUDGET ₹25,000     SPENT SO FAR ₹4,900 (3 entries)     LEFT ₹20,100
+```
+
+- It updates the moment an expense is saved, and turns red with **Over budget** when you pass it.
+- Saving an expense also confirms the new total: *Expense added — ₹4,900 spent in total · ₹20,100 left*.
+- Tap the strip to open Budget & Expenses.
+- The Dashboard's **Actual spending · all trips** adds every trip together and shows how much of the
+  planned budget that is.
+
 ## Daily spending totals
 
 - The **Daily summary** on the itinerary shows *Spent this day* — the total of every expense logged with

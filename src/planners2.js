@@ -867,7 +867,14 @@
         target.amount = U.num(vals.amount);
         target.planned = vals.planned === '' ? '' : U.num(vals.planned);
         if (!e) list.push(target);
-        return APP.saveTrip(t).then(function () { APP.renderView(); APP.toast(e ? 'Expense updated.' : 'Expense added.', 'ok'); });
+        return APP.saveTrip(t).then(function () {
+          APP.renderView();
+          const total = APP.spent(t);
+          const budget = U.num(t.budget);
+          const left = budget - total;
+          APP.toast((e ? 'Expense updated' : 'Expense added') + ' — ' + U.money(total, t.currency) + ' spent in total' +
+            (budget ? ' · ' + U.money(Math.abs(left), t.currency) + (left < 0 ? ' over budget' : ' left') : ''), 'ok', 4500);
+        });
       }
     });
   };

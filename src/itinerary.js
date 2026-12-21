@@ -26,6 +26,25 @@
   };
 
   /* ------------------------------------------------------------ trip header */
+  /** Budget · spent · left — always visible inside a trip. */
+  APP.moneyStrip = function (t) {
+    if (!t) return '';
+    const spent = APP.spent(t);
+    const budget = U.num(t.budget);
+    const left = budget - spent;
+    const pct = budget ? Math.min(100, Math.round(spent / budget * 100)) : 0;
+    const over = budget && spent > budget;
+    return '<div class="money-strip' + (over ? ' over' : '') + '" data-act="goto" data-route="budget" role="button" tabindex="0" title="Open Budget & expenses">' +
+      '<div class="ms-item"><span class="ms-lbl">Budget</span><strong>' + U.money(budget, t.currency) + '</strong></div>' +
+      '<div class="ms-item"><span class="ms-lbl">Spent so far</span><strong>' + U.money(spent, t.currency) + '</strong>' +
+        (spent ? ' <span class="tiny muted">' + (t.expenses || []).length + ' entr' + ((t.expenses || []).length === 1 ? 'y' : 'ies') + '</span>' : '') + '</div>' +
+      '<div class="ms-item"><span class="ms-lbl">' + (over ? 'Over budget' : 'Left') + '</span>' +
+        '<strong class="' + (over ? 'neg' : 'pos') + '">' + U.money(Math.abs(left), t.currency) + '</strong></div>' +
+      (budget ? '<div class="ms-bar"><i style="width:' + pct + '%"></i></div>' : '') +
+      '<span class="ms-go">' + APP.ico('arrow-right') + '</span>' +
+      '</div>';
+  };
+
   APP.tripHeader = function (t, opts) {
     opts = opts || {};
     const st = APP.tripStatus(t);
@@ -57,7 +76,7 @@
           '</div>' +
         '</div>' +
       '</div>' +
-      (opts.hideTabs ? '' : '<div style="padding:12px 14px 14px">' + APP.tripTabs() + '</div>') +
+      (opts.hideTabs ? '' : '<div style="padding:12px 14px 14px">' + APP.moneyStrip(t) + APP.tripTabs() + '</div>') +
       '</section>';
   };
 
