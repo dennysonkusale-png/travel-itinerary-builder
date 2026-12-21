@@ -96,7 +96,8 @@ jobs:
 
       - name: Rename the APK
         run: |
-          APK=$(ls dist/*.apk | head -n1)
+          APK=$(find dist -name '*.apk' | head -n1)
+          echo "found: $APK"
           mv "$APK" "dist/Travel-Itinerary-Builder-${GITHUB_REF_NAME}.apk"
 
       - name: Publish the release
