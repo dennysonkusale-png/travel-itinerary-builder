@@ -6,12 +6,43 @@ android {
     namespace 'com.travelitinerarybuilder.app'
     compileSdk 34
 
+    /**
+     * A stable signing key so updates install over the top.
+     * The key comes from the environment (CI secrets); without it the build falls
+     * back to the debug key, which changes from machine to machine and makes
+     * Android refuse the update ("package conflicts with an existing package").
+     */
+    signingConfigs {
+        release {
+            def ksPath = System.getenv('TIB_KEYSTORE_PATH')
+            if (ksPath) {
+                storeFile file(ksPath)
+                storeType 'PKCS12'
+                storePassword System.getenv('TIB_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('TIB_KEY_ALIAS') ?: 'tib-release'
+                keyPassword System.getenv('TIB_KEY_PASSWORD') ?: System.getenv('TIB_KEYSTORE_PASSWORD')
+            } else {
+                // the key that ships with the repository, so every build is signed the same way
+                def propsFile = rootProject.file('keystore/keystore.properties')
+                if (propsFile.exists()) {
+                    def props = new Properties()
+                    propsFile.withInputStream { props.load(it) }
+                    storeFile rootProject.file('keystore/' + (props.storeFile ?: 'tib-release.p12'))
+                    storeType 'PKCS12'
+                    storePassword props.storePassword
+                    keyAlias props.keyAlias ?: 'tib-release'
+                    keyPassword props.keyPassword ?: props.storePassword
+                }
+            }
+        }
+    }
+
     defaultConfig {
         applicationId 'com.travelitinerarybuilder.app'
         minSdk 24
         targetSdk 34
-        versionCode 19
-        versionName '3.16.0'
+        versionCode 20
+        versionName '3.17.0'
     }
 
     buildTypes {
@@ -22,6 +53,9 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (System.getenv('TIB_KEYSTORE_PATH') || rootProject.file('keystore/keystore.properties').exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 

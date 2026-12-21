@@ -39,13 +39,36 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build the debug APK
+      # A stable key means each new APK installs over the previous one.
+      # Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+      - name: Restore the signing key
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tib-release.p12"
+            echo "path=$RUNNER_TEMP/tib-release.p12" >> "$GITHUB_OUTPUT"
+            echo "signed=yes" >> "$GITHUB_OUTPUT"
+            echo "Signing key restored"
+          else
+            echo "signed=repo" >> "$GITHUB_OUTPUT"
+            echo "No secret found — using the key committed in android/keystore/"
+          fi
+
+      - name: Build the APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        env:
+          TIB_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          TIB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TIB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TIB_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Check the bundle made it into the APK
         run: |
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          APK=$(ls android/app/build/outputs/apk/release/*.apk 2>/dev/null || ls android/app/build/outputs/apk/debug/*.apk)
+          echo "APK=$APK" >> "$GITHUB_ENV"
           ls -lh "$APK"
           unzip -l "$APK" | grep -q "assets/www/index.html" && echo "web bundle present"
           unzip -l "$APK" | grep -q "classes.dex" && echo "dex present"
@@ -53,7 +76,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: travel-itinerary-builder-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 90
 
@@ -70,7 +95,9 @@ jobs:
           path: dist
 
       - name: Rename the APK
-        run: mv dist/app-debug.apk "dist/Travel-Itinerary-Builder-${GITHUB_REF_NAME}.apk"
+        run: |
+          APK=$(ls dist/*.apk | head -n1)
+          mv "$APK" "dist/Travel-Itinerary-Builder-${GITHUB_REF_NAME}.apk"
 
       - name: Publish the release
         uses: softprops/action-gh-release@v2
@@ -82,5 +109,9 @@ jobs:
 
             Install: download the APK, allow "install unknown apps" when prompted, open the file.
 
-            This is a debug-signed build for testing — not for the Play Store.
-            The app is the same web build as the PWA, bundled offline.
+            Updates install over the previous version — no need to uninstall (same signing key every build).
+
+            If you are coming from a build before v3.17.0 you must uninstall once: those APKs used a
+            different (debug) key, so Android refuses to replace them.
+
+            Not on the Play Store; the app is the same web build as the PWA, bundled offline.

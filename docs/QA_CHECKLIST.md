@@ -237,6 +237,14 @@
 | 154 | The imported photos appear in the gallery | Pass |
 | 155 | Smoke test: every feature module is present in the bundle | Pass |
 
+### Android updates (v3.17.0)
+| # | Check | Result |
+|---|---|---|
+| 156 | The workflow builds a signed release APK, not a debug one | Pass |
+| 157 | The signing key is stable across builds (committed, or from secrets) | Pass |
+| 158 | The APK's certificate is CN=Travel Itinerary Builder, not the debug cert | Pass |
+| 159 | versionCode increases with each release so updates are accepted | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

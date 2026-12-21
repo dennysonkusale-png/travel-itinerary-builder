@@ -239,6 +239,17 @@ so in a popup before every backup, showing the saving (for example *1 KB instead
 popup you can **download the photos as their own ZIP** to keep on your phone or upload to cloud storage
 (Google Photos, Drive, iCloud, OneDrive), then continue with the backup.
 
+## Updating the Android app
+
+Every APK is signed with the **same key** (`android/keystore/tib-release.p12`), so a new version installs
+straight over the old one — no uninstalling, and your trips, photos and settings stay in place.
+
+Earlier builds (v3.16.0 and before) were signed with a throw-away debug key that changed on every build,
+which is why Android answered *"App not installed as package conflicts with an existing package"*.
+**One last uninstall is needed when moving to v3.17.0 or later**; after that updates are normal.
+
+The browser version needs nothing at all: it updates itself on the next reload.
+
 ## Sign in with Google, Apple, Facebook, LinkedIn, X or Zoho
 
 On the server version the sign-in screen offers the providers you have configured, plus email:
