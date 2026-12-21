@@ -269,6 +269,17 @@ Both the sign-in and the create-account form carry **“Keep me signed in on thi
 - Unticked — the login lasts only until the app or browser is closed.
 - A network failure never signs you out: if the server cannot be reached, the app keeps the stored session and shows your saved data until it can sync.
 
+## Signing and security
+
+The Android APKs are signed with a key that is **not** in the repository. It lives in four GitHub Actions
+secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+`ANDROID_KEY_PASSWORD`); the workflow signs only when they exist and otherwise builds a debug APK with a
+warning that it will not install over an existing app.
+
+The key that was briefly committed in v3.17.0–v3.19.0 is treated as **compromised**, was deleted and purged
+from the repository history, and is replaced by a new one. Because the key changed, moving to v3.20.0 or
+later needs one uninstall — export a backup and download your photos first.
+
 ## Updating the Android app
 
 Every APK is signed with the **same key** (`android/keystore/tib-release.p12`), so a new version installs

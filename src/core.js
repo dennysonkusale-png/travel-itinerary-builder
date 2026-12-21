@@ -232,10 +232,19 @@
     mode: 'idb',
     db: null,
     LS_KEY: 'tib.trips.v1',
+    MODE_KEY: 'tib.store.mode',
     open: function () {
       return new Promise(function (res) {
         let settled = false;
         const done = function (m) { if (!settled) { settled = true; res(m); } };
+        try {
+          // a previous run already fell back: keep using the same engine, otherwise
+          // the records written there would look lost after a reload
+          if (localStorage.getItem(Store.MODE_KEY) === 'local') {
+            Store.mode = 'local';
+            return done('local');
+          }
+        } catch (e) {}
         try {
           if (!window.indexedDB) return done('local');
           const req = indexedDB.open('travel-itinerary-builder', 1);
@@ -272,7 +281,14 @@
           try {
             const tx = Store.db.transaction('trips', 'readonly');
             const req = tx.objectStore('trips').getAll();
-            req.onsuccess = function () { res(req.result || []); };
+            req.onsuccess = function () {
+              const rows = req.result || [];
+              const extra = Store._ls();
+              extra.forEach(function (t) {
+                if (!rows.some(function (x) { return x.id === t.id; })) rows.push(t);
+              });
+              res(rows);
+            };
             req.onerror = function () { Store.fallback('read failed').then(function () { res(Store._ls()); }); };
           } catch (e) { Store.fallback('read could not start').then(function () { res(Store._ls()); }); }
         });
@@ -298,6 +314,7 @@
           Store.mode = 'local';
           Store.db = null;
           Store.fallbackReason = reason || 'database unavailable';
+          try { localStorage.setItem(Store.MODE_KEY, 'local'); } catch (e) {}
           if (!Store.warned) {
             Store.warned = true;
             APP.toast('Saved in browser storage instead of the database — your changes are kept, but space is smaller.', '', 7000);

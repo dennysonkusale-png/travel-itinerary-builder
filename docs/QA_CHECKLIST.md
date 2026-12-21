@@ -269,6 +269,18 @@
 | 174 | Offline, the last saved rate is used and labelled as not fresh | Pass |
 | 175 | With no rate and no cache the message is honest, no invented figure | Pass |
 
+### Security and storage review (v3.20.0)
+| # | Check | Result |
+|---|---|---|
+| 176 | No signing key or password anywhere in the repository or its history | Pass |
+| 177 | The build signs only from environment secrets; otherwise debug + warning | Pass |
+| 178 | A failed database write switches to browser storage and keeps the record | Pass |
+| 179 | After that fallback a reload still shows the record | Pass |
+| 180 | A delete that cannot be persisted reports failure instead of success | Pass |
+| 181 | The service worker deletes only `tib-` caches, never other apps' | Pass |
+| 182 | Chart.js, Leaflet and jsPDF are precached with the shell | Pass |
+| 183 | App, footer, service-worker cache and APK share one version (VERSION file) | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.
