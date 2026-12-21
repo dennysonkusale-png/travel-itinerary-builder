@@ -913,7 +913,7 @@ body.readonly .card:has(.quick-add){display:none!important}
     <main class="view" id="view" tabindex="-1" role="main"></main>
 
     <footer class="buildstamp">
-      <span id="stamp-text">Travel Itinerary Builder v3.0</span>
+      <span id="stamp-text">Travel Itinerary Builder v3.20.0</span>
       <span class="dot">•</span>
       <span>Works offline · Data stored locally in this browser</span>
       <span class="dot" id="credit-dot">•</span>
@@ -941,8 +941,8 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
 
   const APP = (window.APP = window.APP || {});
-  APP.version = '1.0.0';
-  APP.built = '12 Dec 2026';
+  APP.version = '3.20.0';
+  APP.built = '21 Dec 2026';
   APP.trips = [];          // replaced by the stored trips once the data layer opens
   APP.itinDay = null;
 
@@ -1208,21 +1208,64 @@ body.readonly .card:has(.quick-add){display:none!important}
             const tx = Store.db.transaction('trips', 'readonly');
             const req = tx.objectStore('trips').getAll();
             req.onsuccess = function () { res(req.result || []); };
-            req.onerror = function () { res(Store._ls()); };
-          } catch (e) { res(Store._ls()); }
+            req.onerror = function () { Store.fallback('read failed').then(function () { res(Store._ls()); }); };
+          } catch (e) { Store.fallback('read could not start').then(function () { res(Store._ls()); }); }
         });
       }
       return Promise.resolve(this._ls());
     },
+    /** One-time switch to localStorage, migrating whatever IDB still holds. */
+    fallback: function (reason) {
+      if (this.mode === 'local') return Promise.resolve(false);
+      const fromIdb = this.db ? new Promise(function (res) {
+        try {
+          const tx = Store.db.transaction('trips', 'readonly');
+          const req = tx.objectStore('trips').getAll();
+          req.onsuccess = function () { res(req.result || []); };
+          req.onerror = function () { res([]); };
+        } catch (e) { res([]); }
+      }) : Promise.resolve([]);
+      return fromIdb.then(function (rows) {
+        const merged = Store._ls();
+        rows.forEach(function (t) { merge(merged, t); });
+        const ok = Store._lsWrite(merged);
+        if (ok) {
+          Store.mode = 'local';
+          Store.db = null;
+          Store.fallbackReason = reason || 'database unavailable';
+          if (!Store.warned) {
+            Store.warned = true;
+            APP.toast('Saved in browser storage instead of the database — your changes are kept, but space is smaller.', '', 7000);
+          }
+        }
+        return ok;
+      });
+    },
     put: function (trip) {
       if (this.mode === 'idb' && this.db) {
         return new Promise(function (res) {
+          let settled = false;
+          const done = function (v) { if (!settled) { settled = true; res(v); } };
+          let tx;
           try {
-            const tx = Store.db.transaction('trips', 'readwrite');
-            tx.objectStore('trips').put(trip);
-            tx.oncomplete = function () { res(true); };
-            tx.onerror = function () { res(Store._lsWrite(merge(Store._ls(), trip))); };
-          } catch (e) { res(Store._lsWrite(merge(Store._ls(), trip))); }
+            tx = Store.db.transaction('trips', 'readwrite');
+          } catch (e) {
+            return Store.fallback('transaction could not start').then(function (ok) {
+              done(ok ? Store._lsWrite(merge(Store._ls(), trip)) : false);
+            });
+          }
+          try { tx.objectStore('trips').put(trip); } catch (e) { /* handled below */ }
+          tx.oncomplete = function () { done(true); };
+          tx.onerror = function () {
+            Store.fallback('write failed').then(function (ok) {
+              done(ok ? Store._lsWrite(merge(Store._ls(), trip)) : false);
+            });
+          };
+          tx.onabort = function () {
+            Store.fallback('write was aborted').then(function (ok) {
+              done(ok ? Store._lsWrite(merge(Store._ls(), trip)) : false);
+            });
+          };
         });
       }
       return Promise.resolve(this._lsWrite(merge(this._ls(), trip)));
@@ -1230,12 +1273,28 @@ body.readonly .card:has(.quick-add){display:none!important}
     del: function (id) {
       if (this.mode === 'idb' && this.db) {
         return new Promise(function (res) {
+          let settled = false;
+          const done = function (v) { if (!settled) { settled = true; res(v); } };
+          let tx;
           try {
-            const tx = Store.db.transaction('trips', 'readwrite');
-            tx.objectStore('trips').delete(id);
-            tx.oncomplete = function () { res(true); };
-            tx.onerror = function () { res(true); };
-          } catch (e) { res(true); }
+            tx = Store.db.transaction('trips', 'readwrite');
+          } catch (e) {
+            return Store.fallback('delete could not start').then(function () {
+              done(Store._lsWrite(Store._ls().filter(function (t) { return t.id !== id; })));
+            });
+          }
+          try { tx.objectStore('trips').delete(id); } catch (e) { /* handled below */ }
+          tx.oncomplete = function () { done(true); };
+          tx.onerror = function () {
+            Store.fallback('delete failed').then(function () {
+              done(Store._lsWrite(Store._ls().filter(function (t) { return t.id !== id; })));
+            });
+          };
+          tx.onabort = function () {
+            Store.fallback('delete was aborted').then(function () {
+              done(Store._lsWrite(Store._ls().filter(function (t) { return t.id !== id; })));
+            });
+          };
         });
       }
       return Promise.resolve(this._lsWrite(this._ls().filter(function (t) { return t.id !== id; })));
@@ -1243,18 +1302,35 @@ body.readonly .card:has(.quick-add){display:none!important}
     clear: function () {
       if (this.mode === 'idb' && this.db) {
         return new Promise(function (res) {
+          let settled = false;
+          const done = function (v) { if (!settled) { settled = true; res(v); } };
+          let tx;
           try {
-            const tx = Store.db.transaction('trips', 'readwrite');
-            tx.objectStore('trips').clear();
-            tx.oncomplete = function () { res(true); };
-            tx.onerror = function () { res(true); };
-          } catch (e) { res(true); }
+            tx = Store.db.transaction('trips', 'readwrite');
+          } catch (e) {
+            return Store.fallback('clear could not start').then(function () {
+              try { localStorage.removeItem(Store.LS_KEY); done(true); } catch (err) { done(false); }
+            });
+          }
+          try { tx.objectStore('trips').clear(); } catch (e) { /* handled below */ }
+          tx.oncomplete = function () { done(true); };
+          tx.onerror = function () {
+            Store.fallback('clear failed').then(function () {
+              try { localStorage.removeItem(Store.LS_KEY); done(true); } catch (err) { done(false); }
+            });
+          };
+          tx.onabort = function () {
+            Store.fallback('clear was aborted').then(function () {
+              try { localStorage.removeItem(Store.LS_KEY); done(true); } catch (err) { done(false); }
+            });
+          };
         });
       }
-      try { localStorage.removeItem(this.LS_KEY); } catch (e) {}
+      try { localStorage.removeItem(this.LS_KEY); } catch (e) { return Promise.resolve(false); }
       return Promise.resolve(true);
     }
   });
+
   function merge(arr, trip) {
     const i = arr.findIndex(function (t) { return t.id === trip.id; });
     if (i >= 0) arr[i] = trip; else arr.push(trip);
@@ -1986,12 +2062,26 @@ body.readonly .card:has(.quick-add){display:none!important}
     });
   };
   APP.removeTrip = function (id) {
+    const snapshot = APP.trips.slice();
+    const prevActive = APP.prefs.activeTripId;
     APP.trips = APP.trips.filter(function (t) { return t.id !== id; });
     if (APP.prefs.activeTripId === id) {
       APP.prefs.activeTripId = APP.trips[0] ? APP.trips[0].id : null;
       APP.savePrefs();
     }
-    return Store.del(id).then(function () { APP.renderTripSwitch(); });
+    return Store.del(id).then(function (ok) {
+      if (ok === false) {
+        // the delete did not stick: put the trip back so the screen matches the data
+        APP.trips = snapshot;
+        APP.prefs.activeTripId = prevActive;
+        APP.savePrefs();
+        APP.toast('That trip could not be deleted — nothing was removed.', 'err', 6000);
+        APP.renderView();
+        return false;
+      }
+      APP.renderTripSwitch();
+      return true;
+    });
   };
   function setSaveState(txt) {
     const el = U.byId('save-state');
@@ -2322,8 +2412,8 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '2.0.0';
-  APP.built = '12 Dec 2026';
+  APP.version = '3.20.0';
+  APP.built = '21 Dec 2026';
   APP.SCHEMA = 2;
   APP.schemaVersion = 2;
 
@@ -3011,8 +3101,8 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.19.0';
-  APP.built = '13 Dec 2026';
+  APP.version = '3.20.0';
+  APP.built = '21 Dec 2026';
   APP.SCHEMA = 2;
 
   const SESSION_KEY = 'tib.session.v3';

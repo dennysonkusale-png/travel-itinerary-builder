@@ -21,28 +21,8 @@ android {
                 storePassword System.getenv('TIB_KEYSTORE_PASSWORD')
                 keyAlias System.getenv('TIB_KEY_ALIAS') ?: 'tib-release'
                 keyPassword System.getenv('TIB_KEY_PASSWORD') ?: System.getenv('TIB_KEYSTORE_PASSWORD')
-            } else {
-                // the key that ships with the repository, so every build is signed the same way
-                def propsFile = rootProject.file('keystore/keystore.properties')
-                if (propsFile.exists()) {
-                    def props = new Properties()
-                    propsFile.withInputStream { props.load(it) }
-                    storeFile rootProject.file('keystore/' + (props.storeFile ?: 'tib-release.p12'))
-                    storeType 'PKCS12'
-                    storePassword props.storePassword
-                    keyAlias props.keyAlias ?: 'tib-release'
-                    keyPassword props.keyPassword ?: props.storePassword
-                }
             }
         }
-    }
-
-    defaultConfig {
-        applicationId 'com.travelitinerarybuilder.app'
-        minSdk 24
-        targetSdk 34
-        versionCode 22
-        versionName '3.19.0'
     }
 
     buildTypes {
@@ -53,7 +33,8 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-            if (System.getenv('TIB_KEYSTORE_PATH') || rootProject.file('keystore/keystore.properties').exists()) {
+            // signed only when the key is supplied through the environment (CI secrets)
+            if (System.getenv('TIB_KEYSTORE_PATH')) {
                 signingConfig signingConfigs.release
             }
         }

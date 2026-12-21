@@ -52,8 +52,8 @@ jobs:
             echo "signed=yes" >> "$GITHUB_OUTPUT"
             echo "Signing key restored"
           else
-            echo "signed=repo" >> "$GITHUB_OUTPUT"
-            echo "No secret found — using the key committed in android/keystore/"
+            echo "signed=no" >> "$GITHUB_OUTPUT"
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret — the APK will be debug-signed and will not install over an existing app."
           fi
 
       - name: Build the APK
@@ -63,7 +63,13 @@ jobs:
           TIB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           TIB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           TIB_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: |
+          if [ "${{ steps.keystore.outputs.signed }}" = "yes" ]; then
+            gradle assembleRelease --no-daemon --stacktrace
+          else
+            echo "::warning::Signing key secret is missing — building a debug APK. Updates will not install over an existing app."
+            gradle assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Check the bundle made it into the APK
         run: |

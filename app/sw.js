@@ -1,7 +1,8 @@
 /* Travel Itinerary Builder — service worker
    Caches the app shell so the planner opens offline.
    Bump CACHE_VERSION with every release. */
-const CACHE_VERSION = 'tib-v3.0.0';
+const CACHE_VERSION = 'tib-v3.20.0';   // replaced at build time from VERSION
+const CACHE_PREFIX = 'tib-';            // only ever touch caches with this prefix
 const SHELL = [
   './',
   './index.html',
@@ -9,7 +10,12 @@ const SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/apple-touch-icon.png',
+  // libraries the app needs offline, pinned to the exact versions the page loads
+  'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js',
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+  'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'
 ];
 
 self.addEventListener('install', event => {
@@ -23,7 +29,11 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE_VERSION).map(k => caches.delete(k))))
+      .then(keys => Promise.all(
+        keys
+          .filter(k => k.indexOf(CACHE_PREFIX) === 0 && k !== CACHE_VERSION)   // ours only
+          .map(k => caches.delete(k))
+      ))
       .then(() => self.clients.claim())
   );
 });
