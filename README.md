@@ -159,10 +159,10 @@ The default is *Designed & built by Denny Sonkusale*.
 |---|---|---|
 | **OpenStreetMap** (default) | nothing | Maps draw straight away, free |
 | **Google Maps** | a Google Maps API key (Maps JavaScript API) | Maps draw with Google tiles; without a key the app says so and keeps using OpenStreetMap |
-| **Apple Maps** | a MapKit JS token from an Apple Developer account | Maps draw with Apple MapKit JS; without a token it falls back the same way |
+| **Mappls (MapmyIndia)** | a Mappls access token from auth.mappls.com (free tier) | Indian maps with detailed local roads and landmarks; without a token it falls back the same way |
 
 The choice also changes every **“Open in …”** button on activities, so tapping it opens that place in the
-map app you actually use (Google Maps, Apple Maps or openstreetmap.org). Keys are stored on the device only.
+map app you actually use (Mappls, Google Maps or openstreetmap.org). Keys are stored on the device only.
 
 ## What counts as "actual spending"
 

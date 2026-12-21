@@ -219,11 +219,11 @@
 ### Map provider choice (v3.14.0)
 | # | Check | Result |
 |---|---|---|
-| 143 | Settings offers OpenStreetMap, Google Maps and Apple Maps | Pass |
+| 143 | Settings offers OpenStreetMap, Mappls and Google Maps | Pass |
 | 144 | OpenStreetMap is the default and draws with markers | Pass |
 | 145 | Choosing Google without a key falls back to OSM and explains why | Pass |
-| 146 | A configured key selects Google; Apple needs its token | Pass |
-| 147 | “Open in …” links follow the chosen provider | Pass |
+| 146 | A configured key selects Google; Mappls needs its token | Pass |
+| 147 | “Open in …” links follow the chosen provider (mappls.com, google.com/maps, openstreetmap.org) | Pass |
 | 148 | Activities carry an “Open in <provider>” button | Pass |
 
 ### Actual spending and photo import (v3.15.0)
