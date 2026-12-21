@@ -226,6 +226,17 @@
 | 147 | “Open in …” links follow the chosen provider | Pass |
 | 148 | Activities carry an “Open in <provider>” button | Pass |
 
+### Actual spending and photo import (v3.15.0)
+| # | Check | Result |
+|---|---|---|
+| 149 | A trip whose costs are only on activities/transport shows a real total, not ₹0 | Pass |
+| 150 | The strip names the sources (activities · transport) | Pass |
+| 151 | Budget → Where the money went totals each source | Pass |
+| 152 | The category chart adds up to the headline total | Pass |
+| 153 | A downloaded photo backup imports into the matching trip | Pass |
+| 154 | The imported photos appear in the gallery | Pass |
+| 155 | Smoke test: every feature module is present in the bundle | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

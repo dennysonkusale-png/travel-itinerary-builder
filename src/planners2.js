@@ -667,9 +667,19 @@
   /** Money actually spent on a given date (expenses carry a date). */
   APP.spentOn = function (trip, date) {
     if (!trip || !date) return 0;
-    return (trip.expenses || []).reduce(function (sum, e) {
-      return sum + (String(e.date || '') === String(date) ? U.num(e.amount) : 0);
+    let total = (trip.expenses || []).reduce(function (sum, e) {
+      return sum + (String(e.date || '') === String(date) ? U.num(e.actual !== '' && e.actual != null ? e.actual : e.amount) : 0);
     }, 0);
+    // plus what was typed on that day's activities and bookings
+    (trip.days || []).forEach(function (d) {
+      if (String(d.date) !== String(date)) return;
+      (d.activities || []).forEach(function (a) { total += U.num(a.actCost); });
+    });
+    (trip.transport || []).forEach(function (x) { if (String(x.depDate || '') === String(date)) total += U.num(x.actFare); });
+    (trip.stays || []).forEach(function (x) { if (String(x.checkIn || x.date || '') === String(date)) total += U.num(x.actPrice); });
+    (trip.meals || []).forEach(function (x) { if (String(x.date || '') === String(date)) total += U.num(x.actCost || x.actPrice); });
+    (trip.shopping || []).forEach(function (x) { if (String(x.date || '') === String(date)) total += U.num(x.actPrice); });
+    return total;
   };
 
   /** Everything spent, grouped by date, newest first. */
@@ -699,7 +709,12 @@
     const cur = t.currency;
     let html = APP.tripHeader(t);
 
-    html += APP.sectionHead('Budget & expenses', (t.expenses || []).length + ' expense(s) · ' + cur,
+    const nExp = (t.expenses || []).length;
+    const itemSpend = APP.spentItems(t);
+    const headLine = nExp
+      ? nExp + ' expense(s)' + (itemSpend ? ' + items · ' : ' · ') + cur
+      : (itemSpend ? 'no logged expenses · ' + U.money(itemSpend, cur) + ' from items · ' + cur : '0 expense(s) · ' + cur);
+    html += APP.sectionHead('Budget & expenses', headLine,
       '<button class="btn" data-act="edit-budget">' + APP.ico('wallet') + ' Edit budget</button>' +
       '<button class="btn" data-act="export-csv" data-kind="expenses">' + APP.ico('download') + ' CSV</button>' +
       '<button class="btn btn-primary" data-act="new-expense">' + APP.ico('plus') + ' Add expense</button>');
@@ -730,6 +745,29 @@
         : '<p class="small muted">No expenses recorded yet.</p>') +
       '</div></div></div>';
 
+    // where the money actually came from
+    const bd = APP.spentBreakdown(t);
+    const rowsBd = [
+      ['Expenses you logged', bd.expenses],
+      ['Activities (actual cost)', bd.activities],
+      ['Transport (actual fare)', bd.transport],
+      ['Stays (actual price)', bd.stays],
+      ['Meals (actual cost)', bd.meals],
+      ['Shopping (actual price)', bd.shopping]
+    ].filter(function (r) { return r[1]; });
+    if (rowsBd.length) {
+      html += '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Where the money went</h2>' +
+        '<span class="spacer"></span><span class="chip">' + U.money(bd.total, cur) + ' in total</span></div>' +
+        '<div class="table-wrap"><table class="table"><tbody>' +
+        rowsBd.map(function (r) {
+          return '<tr><td>' + U.esc(r[0]) + '</td><td class="num">' + U.money(r[1], cur) + '</td></tr>';
+        }).join('') +
+        '<tr class="total"><td><strong>Actual spending</strong></td><td class="num"><strong>' + U.money(bd.total, cur) + '</strong></td></tr>' +
+        '</tbody></table></div>' +
+        '<p class="tiny muted" style="margin:8px 0 0">This adds the actual amounts typed on activities and bookings to the expenses you logged. ' +
+        'If the same fare appears in both, remove one — otherwise it is counted twice.</p></div>';
+    }
+
     // day by day: planned against what was actually spent, with a total row
     const byDay = APP.spentByDay(t);
     const plannedByDay = {};
@@ -751,7 +789,7 @@
         dayDates.map(function (d) {
           const pl = plannedByDay[d] || 0;
           const row = byDay.find(function (r) { return r.date === d; });
-          const sp = row ? row.total : 0;
+          const sp = Math.max(row ? row.total : 0, APP.spentOn(t, d));
           const diff = pl - sp;
           return '<tr><td>' + U.esc(U.fmtDate(d)) + '</td>' +
             '<td class="num">' + (pl ? U.money(pl, cur) : '—') + '</td>' +

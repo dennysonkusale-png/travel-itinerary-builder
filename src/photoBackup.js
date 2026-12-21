@@ -492,7 +492,10 @@
 (function () {
   'use strict';
   const APP = window.APP, U = APP.U, IO = APP.IO;
-  if (!IO || !IO.zipRead) return;
+  if (!IO || !IO.zipRead) {
+    console.error('photoBackup.js must load after io2.js — photo import is disabled');
+    return;
+  }
   APP.actions = APP.actions || {};
 
   const IMAGE_RE = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i;

@@ -164,6 +164,18 @@ The default is *Designed & built by Denny Sonkusale*.
 The choice also changes every **“Open in …”** button on activities, so tapping it opens that place in the
 map app you actually use (Google Maps, Apple Maps or openstreetmap.org). Keys are stored on the device only.
 
+## What counts as "actual spending"
+
+The total is **the expenses you logged plus the actual amounts you typed on items** — activity *actual
+cost*, transport *actual fare*, stay *actual price*, meal cost and shopping price. So a fare entered on
+an activity or a booking still shows up in the total instead of reading ₹0.
+
+- The strip under the trip header names the sources: *activities ₹18,870 · transport ₹11,690*.
+- Budget → **Where the money went** lists each source with a total, and says plainly that the same amount
+  entered twice (say a fare on both the activity and the transport booking) is counted twice — so a
+  duplicate is easy to spot and delete.
+- The category chart uses the same definition, so it always adds up to the headline total.
+
 ## The running total follows you
 
 A strip sits under every trip's header — on the itinerary, budget, food, gallery, every trip page:

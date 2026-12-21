@@ -30,14 +30,23 @@
   APP.moneyStrip = function (t) {
     if (!t) return '';
     const spent = APP.spent(t);
+    const bd = APP.spentBreakdown(t);
     const budget = U.num(t.budget);
     const left = budget - spent;
     const pct = budget ? Math.min(100, Math.round(spent / budget * 100)) : 0;
     const over = budget && spent > budget;
+    const parts = [];
+    if (bd.activities) parts.push('activities ' + U.money(bd.activities, t.currency));
+    if (bd.transport) parts.push('transport ' + U.money(bd.transport, t.currency));
+    if (bd.stays) parts.push('stays ' + U.money(bd.stays, t.currency));
+    if (bd.meals) parts.push('meals ' + U.money(bd.meals, t.currency));
+    if (bd.shopping) parts.push('shopping ' + U.money(bd.shopping, t.currency));
+    if (bd.expenses) parts.push('expenses ' + U.money(bd.expenses, t.currency));
+    const source = parts.length ? parts.join(' · ') : 'nothing logged yet';
     return '<div class="money-strip' + (over ? ' over' : '') + '" data-act="goto" data-route="budget" role="button" tabindex="0" title="Open Budget & expenses">' +
       '<div class="ms-item"><span class="ms-lbl">Budget</span><strong>' + U.money(budget, t.currency) + '</strong></div>' +
       '<div class="ms-item"><span class="ms-lbl">Spent so far</span><strong>' + U.money(spent, t.currency) + '</strong>' +
-        (spent ? ' <span class="tiny muted">' + (t.expenses || []).length + ' entr' + ((t.expenses || []).length === 1 ? 'y' : 'ies') + '</span>' : '') + '</div>' +
+        '<span class="tiny muted">' + U.esc(source) + '</span></div>' +
       '<div class="ms-item"><span class="ms-lbl">' + (over ? 'Over budget' : 'Left') + '</span>' +
         '<strong class="' + (over ? 'neg' : 'pos') + '">' + U.money(Math.abs(left), t.currency) + '</strong></div>' +
       (budget ? '<div class="ms-bar"><i style="width:' + pct + '%"></i></div>' : '') +
@@ -200,7 +209,7 @@
       '</div></div>';
 
     const expensesToday = (t.expenses || []).filter(function (e) { return String(e.date || '') === String(day.date); });
-    const spentToday = expensesToday.reduce(function (sum, e) { return sum + U.num(e.amount); }, 0);
+    const spentToday = APP.spentOn(t, day.date);
     html += '<div class="card"><div class="card-head"><h2>Daily summary</h2>' +
       '<span class="spacer"></span><span class="chip">' + U.money(spentToday, t.currency) + ' spent</span></div>' +
       '<dl class="kv" style="gap:6px 12px">' +

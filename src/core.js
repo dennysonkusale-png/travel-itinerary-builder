@@ -938,18 +938,78 @@
       return (a.startDate || '') + (a.startTime || '') < (b.startDate || '') + (b.startTime || '') ? -1 : 1;
     });
   };
+  /** Money typed on activities, transport, stays, meals and shopping as the ACTUAL amount. */
+  APP.spentItems = function (t) {
+    if (!t) return 0;
+    let total = 0;
+    (t.days || []).forEach(function (d) {
+      (d.activities || []).forEach(function (a) { total += U.num(a.actCost); });
+    });
+    (t.transport || []).forEach(function (x) { total += U.num(x.actFare); });
+    (t.stays || []).forEach(function (x) { total += U.num(x.actPrice); });
+    (t.meals || []).forEach(function (x) { total += U.num(x.actCost || x.actPrice); });
+    (t.shopping || []).forEach(function (x) { total += U.num(x.actPrice); });
+    return total;
+  };
+
+  /** Everything actually spent: the expense ledger plus the actual amounts on items. */
   APP.spent = function (t) {
-    return (t.expenses || []).reduce(function (s, e) { return s + U.num(e.actual !== '' && e.actual != null ? e.actual : e.amount); }, 0);
+    if (!t) return 0;
+    const ledger = (t.expenses || []).reduce(function (s, e) {
+      return s + U.num(e.actual !== '' && e.actual != null ? e.actual : e.amount);
+    }, 0);
+    return ledger + APP.spentItems(t);
+  };
+
+  /** Where the actual money came from, so a double entry is easy to spot. */
+  APP.spentBreakdown = function (t) {
+    const out = { expenses: 0, activities: 0, transport: 0, stays: 0, meals: 0, shopping: 0, total: 0 };
+    if (!t) return out;
+    out.expenses = APP.spentFromExpenses(t);
+    (t.days || []).forEach(function (d) {
+      (d.activities || []).forEach(function (a) { out.activities += U.num(a.actCost); });
+    });
+    (t.transport || []).forEach(function (x) { out.transport += U.num(x.actFare); });
+    (t.stays || []).forEach(function (x) { out.stays += U.num(x.actPrice); });
+    (t.meals || []).forEach(function (x) { out.meals += U.num(x.actCost || x.actPrice); });
+    (t.shopping || []).forEach(function (x) { out.shopping += U.num(x.actPrice); });
+    out.total = out.expenses + out.activities + out.transport + out.stays + out.meals + out.shopping;
+    return out;
+  };
+
+  APP.spentFromExpenses = function (t) {
+    return (t && t.expenses || []).reduce(function (s, e) {
+      return s + U.num(e.actual !== '' && e.actual != null ? e.actual : e.amount);
+    }, 0);
   };
   APP.plannedSpend = function (t) {
     return (t.expenses || []).reduce(function (s, e) { return s + U.num(e.planned !== '' && e.planned != null ? e.planned : e.amount); }, 0);
   };
+  /** How an activity category lands in the budget. */
+  const CAT_TO_BUDGET = {
+    restaurant: 'Food & Dining', hotel: 'Accommodation', transport: 'Transport',
+    shopping: 'Shopping', beach: 'Attractions & sightseeing', religious: 'Attractions & sightseeing',
+    museum: 'Attractions & sightseeing', park: 'Attractions & sightseeing',
+    entertainment: 'Entertainment', adventure: 'Adventure activities', attraction: 'Attractions & sightseeing',
+    sightseeing: 'Attractions & sightseeing'
+  };
+
   APP.byCategory = function (t) {
     const map = {};
+    const add = function (k, v) { if (v) map[k] = (map[k] || 0) + v; };
     (t.expenses || []).forEach(function (e) {
-      const k = e.category || 'Miscellaneous';
-      map[k] = (map[k] || 0) + U.num(e.actual !== '' && e.actual != null ? e.actual : e.amount);
+      add(e.category || 'Miscellaneous', U.num(e.actual !== '' && e.actual != null ? e.actual : e.amount));
     });
+    // actual amounts typed on items count too, so the chart matches the total
+    (t.days || []).forEach(function (d) {
+      (d.activities || []).forEach(function (a) {
+        add(CAT_TO_BUDGET[a.category] || 'Attractions & sightseeing', U.num(a.actCost));
+      });
+    });
+    (t.transport || []).forEach(function (x) { add('Transport', U.num(x.actFare)); });
+    (t.stays || []).forEach(function (x) { add('Accommodation', U.num(x.actPrice)); });
+    (t.meals || []).forEach(function (x) { add('Food & Dining', U.num(x.actCost || x.actPrice)); });
+    (t.shopping || []).forEach(function (x) { add('Shopping', U.num(x.actPrice)); });
     return map;
   };
   APP.completion = function (t) {
