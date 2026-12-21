@@ -15,39 +15,134 @@
   function saveRates() {
     try { localStorage.setItem(RATE_KEY, JSON.stringify(APP.ratesCache)); } catch (e) {}
   }
-  APP.getRate = function (from, to) {
-    if (from === to) return Promise.resolve({ rate: 1, date: U.todayISO(), source: 'same currency' });
-    const key = from + '_' + to;
-    const cached = APP.ratesCache[key];
-    if (cached && U.diffDays(cached.date, U.todayISO()) === 0) return Promise.resolve(cached);
-    return fetch('https://api.frankfurter.app/latest?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to))
+  const RATE_PROVIDERS = [
+    {
+      name: 'Frankfurter',
+      label: 'ECB · Frankfurter',
+      url: function (from) { return 'https://api.frankfurter.dev/v1/latest?base=' + encodeURIComponent(from); },
+      parse: function (data, to) {
+        const rates = data && data.rates;
+        if (!rates) return null;
+        return { rate: rates[to], date: data.date };
+      }
+    },
+    {
+      name: 'Open ER API',
+      label: 'open.er-api.com',
+      url: function (from) { return 'https://open.er-api.com/v6/latest/' + encodeURIComponent(from); },
+      parse: function (data, to) {
+        const rates = data && data.rates;
+        if (!rates) return null;
+        const date = data.time_last_update_utc ? new Date(data.time_last_update_utc).toISOString().slice(0, 10) : U.todayISO();
+        return { rate: rates[to], date: date };
+      }
+    },
+    {
+      name: 'Frankfurter legacy',
+      label: 'ECB · Frankfurter',
+      url: function (from, to) { return 'https://api.frankfurter.app/latest?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to); },
+      parse: function (data, to) {
+        const rates = data && data.rates;
+        if (!rates) return null;
+        return { rate: rates[to], date: data.date };
+      }
+    }
+  ];
+
+  function fetchJSON(url, ms) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(function () { ctrl.abort(); }, ms || 8000) : null;
+    return fetch(url, { signal: ctrl ? ctrl.signal : undefined, cache: 'no-store' })
       .then(function (r) {
-        if (!r.ok) throw new Error('Rate service returned ' + r.status);
+        if (timer) clearTimeout(timer);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
-      .then(function (data) {
-        if (!data || !data.rates || !data.rates[to]) throw new Error('No rate published for ' + from + ' → ' + to);
-        const out = { rate: data.rates[to], date: data.date, source: 'Frankfurter · ECB reference rates' };
-        APP.ratesCache[key] = out;
-        saveRates();
-        return out;
+      .catch(function (e) {
+        if (timer) clearTimeout(timer);
+        throw e;
       });
+  }
+
+  /**
+   * Live rate with fallbacks: two providers, a cross-rate through USD when the
+   * pair is not published directly, and the last cached rate when nothing can
+   * be reached (clearly marked as not fresh).
+   */
+  APP.getRate = async function (from, to, opts) {
+    opts = opts || {};
+    if (from === to) return { rate: 1, date: U.todayISO(), source: 'same currency', fresh: true };
+    const key = from + '_' + to;
+    const cached = APP.ratesCache[key];
+    if (!opts.force && cached && U.diffDays(cached.date, U.todayISO()) === 0) {
+      return Object.assign({ fresh: true }, cached);
+    }
+
+    const errors = [];
+    for (const prov of RATE_PROVIDERS) {
+      try {
+        const data = await fetchJSON(prov.url(from, to));
+        let hit = prov.parse(data, to);
+        // a cross-rate keeps working for pairs the provider does not publish
+        if (!hit || !hit.rate) {
+          const rates = data && data.rates;
+          if (rates && rates.USD && to !== 'USD') {
+            const usd = await fetchJSON('https://open.er-api.com/v6/latest/USD');
+            if (usd && usd.rates && usd.rates[to]) {
+              hit = { rate: rates.USD * usd.rates[to], date: hit && hit.date ? hit.date : U.todayISO() };
+            }
+          }
+        }
+        if (hit && hit.rate) {
+          const out = {
+            rate: Number(hit.rate),
+            date: hit.date || U.todayISO(),
+            source: prov.label,
+            fresh: true
+          };
+          APP.ratesCache[key] = out;
+          saveRates();
+          return out;
+        }
+        errors.push(prov.name + ': no ' + to + ' rate published');
+      } catch (e) {
+        errors.push(prov.name + ': ' + (e.name === 'AbortError' ? 'timed out' : e.message));
+      }
+    }
+
+    if (cached) {
+      return Object.assign({}, cached, {
+        fresh: false,
+        note: 'Showing the last rate saved on this device (' + cached.date + '). Live rates could not be reached.'
+      });
+    }
+    const err = new Error('No rate could be fetched for ' + from + ' → ' + to + ' (' + errors.join('; ') + ')');
+    err.rateErrors = errors;
+    throw err;
   };
-  APP.actions['convert-currency'] = function () {
+  APP.actions['convert-currency'] = async function () {
     const amount = U.num((U.byId('conv-amount') || {}).value);
     const from = (U.byId('conv-from') || {}).value || 'INR';
     const to = (U.byId('conv-to') || {}).value || 'USD';
     const out = U.byId('conv-out');
     if (out) out.innerHTML = '<span class="chip">Fetching rate…</span>';
-    APP.getRate(from, to).then(function (r) {
+    try {
+      const r = await APP.getRate(from, to, { force: true });
       const value = amount * r.rate;
       if (out) {
-        out.innerHTML = '<div class="banner">' + APP.ico('info') + '<div><strong>' + U.esc(U.money(amount, from)) + ' ≈ ' + U.esc(U.money(value, to)) + '</strong><br>' +
-          '<span class="tiny">1 ' + U.esc(from) + ' = ' + r.rate.toFixed(4) + ' ' + U.esc(to) + ' · rate date ' + U.esc(r.date) + ' · ' + U.esc(r.source) + '</span></div></div>';
+        out.innerHTML = '<div class="banner' + (r.fresh ? '' : ' warn') + '">' + APP.ico('info') +
+          '<div><strong>' + U.esc(U.money(amount, from)) + ' ≈ ' + U.esc(U.money(value, to)) + '</strong><br>' +
+          '<span class="tiny">1 ' + U.esc(from) + ' = ' + r.rate.toFixed(4) + ' ' + U.esc(to) +
+          ' · rate date ' + U.esc(r.date) + ' · ' + U.esc(r.source) + '</span>' +
+          (r.note ? '<br><span class="tiny">' + U.esc(r.note) + '</span>' : '') + '</div></div>';
       }
-    }).catch(function (e) {
-      if (out) out.innerHTML = '<div class="banner warn">' + APP.ico('alert') + '<div>Conversion unavailable: ' + U.esc(e.message) + '.<br><span class="tiny">Live rates need an internet connection. No rate is guessed.</span></div></div>';
-    });
+    } catch (e) {
+      if (out) {
+        out.innerHTML = '<div class="banner warn">' + APP.ico('alert') + '<div>Could not fetch a rate for ' +
+          U.esc(from) + ' → ' + U.esc(to) + '.<br><span class="tiny">' + U.esc(e.message) +
+          '<br>No rate is guessed — try again when the connection is back.</span></div></div>';
+      }
+    }
   };
 
   /* ---------------------------------------------------------- travel stats */

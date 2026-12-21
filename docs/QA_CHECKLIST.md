@@ -260,6 +260,15 @@
 | 169 | Unticked “keep” stores the session only for the app's lifetime | Pass |
 | 170 | A remembered server token lasts 365 days, a normal one 7 | Pass |
 
+### Currency conversion (v3.19.0)
+| # | Check | Result |
+|---|---|---|
+| 171 | A failing provider falls through to the next one | Pass |
+| 172 | INR → USD converts (the ECB list alone has no rupee) | Pass |
+| 173 | The converter shows the amount, rate, date and source | Pass |
+| 174 | Offline, the last saved rate is used and labelled as not fresh | Pass |
+| 175 | With no rate and no cache the message is honest, no invented figure | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

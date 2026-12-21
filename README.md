@@ -253,6 +253,14 @@ After that, every change is written to the server, pulled when the app comes bac
 every 25 seconds. **Sync now** forces a pull. Nothing is exported or imported by hand, and both sides show
 the same trips, expenses and photos.
 
+## Currency rates
+
+The converter uses two free providers in turn — **Frankfurter** (ECB) and **open.er-api.com** — because the
+ECB list has no rupee: INR pairs only work through the second one. If a provider fails it moves to the next,
+and pairs that are not published directly are computed through USD. When nothing can be reached the app
+falls back to the last rate saved on the device and says so (*“Showing the last rate saved on this device
+(2026-12-01)”*). It never invents a number.
+
 ## Staying signed in
 
 Both the sign-in and the create-account form carry **“Keep me signed in on this device”**, ticked by default:

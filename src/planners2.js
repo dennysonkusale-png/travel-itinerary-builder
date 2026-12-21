@@ -837,7 +837,7 @@
     // expense list
     const exps = (t.expenses || []).slice().sort(function (a, b) { return (b.date || '') < (a.date || '') ? -1 : 1; });
     html += '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Currency converter</h2>' +
-      '<span class="spacer"></span><span class="chip">ECB rates via Frankfurter</span></div>' +
+      '<span class="spacer"></span><span class="chip">Live rates · Frankfurter / open.er-api</span></div>' +
       '<div class="form-grid" style="gap:10px">' +
         '<div class="field"><label for="conv-amount">Amount</label><input type="number" id="conv-amount" value="' + (U.num(t.budget) || 1000) + '" min="0" step="any"></div>' +
         '<div class="field"><label for="conv-from">From</label><select id="conv-from">' +
