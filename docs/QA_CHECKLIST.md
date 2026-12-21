@@ -245,6 +245,21 @@
 | 158 | The APK's certificate is CN=Travel Itinerary Builder, not the debug cert | Pass |
 | 159 | versionCode increases with each release so updates are accepted | Pass |
 
+### Sync and remembered login (v3.18.0)
+| # | Check | Result |
+|---|---|---|
+| 160 | A page served by the server detects it and uses server mode | Pass |
+| 161 | A second device signing in with the same account sees the same trip | Pass |
+| 162 | The amounts match on both devices | Pass |
+| 163 | A change on one device reaches the other (manual sync) | Pass |
+| 164 | The bundled app can be pointed at a server from the sign-in screen | Pass |
+| 165 | The app switches to that server and signs in | Pass |
+| 166 | “Keep me signed in” is offered and ticked by default | Pass |
+| 167 | A reload does not ask to sign in again; trips are still there | Pass |
+| 168 | A network failure keeps the session | Pass |
+| 169 | Unticked “keep” stores the session only for the app's lifetime | Pass |
+| 170 | A remembered server token lasts 365 days, a normal one 7 | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

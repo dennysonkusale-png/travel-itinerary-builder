@@ -239,6 +239,28 @@ so in a popup before every backup, showing the saving (for example *1 KB instead
 popup you can **download the photos as their own ZIP** to keep on your phone or upload to cloud storage
 (Google Photos, Drive, iCloud, OneDrive), then continue with the backup.
 
+## One account on the web and on the phone
+
+By default the app keeps everything in the browser or app it is opened in. Connect it to **your own
+server** and both places share one account:
+
+1. Deploy the server once — see [`docs/DEPLOY-ONLINE.md`](docs/DEPLOY-ONLINE.md) (Docker, Render or Fly, or `node server/server.js` anywhere).
+2. In the web page: **Settings → Data & sync → Connect to a server**, paste the address, press *Test connection*, then *Use this server*.
+3. In the Android app: same screen (or the *Connect to it* link under the sign-in form) — the app can point at any server.
+4. Sign in with the same account on both.
+
+After that, every change is written to the server, pulled when the app comes back into view, and refreshed
+every 25 seconds. **Sync now** forces a pull. Nothing is exported or imported by hand, and both sides show
+the same trips, expenses and photos.
+
+## Staying signed in
+
+Both the sign-in and the create-account form carry **“Keep me signed in on this device”**, ticked by default:
+
+- Ticked — the session is stored on the device and lasts a year on a server account (or until you sign out, on a local account). Reopening the app or reloading the page goes straight to your dashboard.
+- Unticked — the login lasts only until the app or browser is closed.
+- A network failure never signs you out: if the server cannot be reached, the app keeps the stored session and shows your saved data until it can sync.
+
 ## Updating the Android app
 
 Every APK is signed with the **same key** (`android/keystore/tib-release.p12`), so a new version installs

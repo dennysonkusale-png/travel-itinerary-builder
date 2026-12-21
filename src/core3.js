@@ -7,7 +7,7 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.17.0';
+  APP.version = '3.18.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -174,9 +174,23 @@
   APP.isAdmin = function () { return !!(AUTH.user && AUTH.user.role === 'admin'); };
 
   function sessionSave(s) {
-    try { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); } catch (e) {}
+    try {
+      const keep = s.keep !== false;                     // remembered by default
+      const payload = JSON.stringify(Object.assign({}, s, { keep: keep }));
+      if (keep) {
+        localStorage.setItem(SESSION_KEY, payload);
+        sessionStorage.removeItem(SESSION_KEY);
+      } else {
+        sessionStorage.setItem(SESSION_KEY, payload);    // gone when the app closes
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } catch (e) {}
   }
   function sessionLoad() {
+    try {
+      const kept = sessionStorage.getItem(SESSION_KEY);
+      if (kept) return JSON.parse(kept);
+    } catch (e) {}
     try { return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { return null; }
   }
   function sessionClear() { try { localStorage.removeItem(SESSION_KEY); } catch (e) {} }
@@ -283,7 +297,9 @@
     }
     AUTH.user = user;
     if (token) API.token = token;
-    sessionSave({ userId: user.id, token: token || '', mode: AUTH.mode, at: Date.now() });
+    sessionSave({ userId: user.id, token: token || '', mode: AUTH.mode, at: Date.now(),
+      keep: APP.prefs.keepSignedIn !== false, email: user.email || '',
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, plan: user.plan } });
     document.body.classList.remove('auth-locked');
     const screen = U.byId('auth-screen');
     if (screen) screen.hidden = true;
@@ -347,8 +363,20 @@
       try {
         const me = await API.call('/api/auth/me');
         AUTH.user = me.user;
+        APP.offlineSession = false;
         return true;
-      } catch (e) { sessionClear(); return false; }
+      } catch (e) {
+        // only a rejected token ends the session — being offline must not sign anyone out
+        const status = e && (e.status || e.statusCode);
+        const rejected = status === 401 || status === 403 || /not correct|expired|unauthor/i.test(e.message || '');
+        if (rejected) { sessionClear(); return false; }
+        if (s.user) {
+          AUTH.user = s.user;
+          APP.offlineSession = true;
+          return true;
+        }
+        return false;
+      }
     }
     const user = await AuthDB.get(s.userId);
     if (!user || user.disabled) { sessionClear(); return false; }
@@ -647,7 +675,10 @@
       if (APP.renderCredit) APP.renderCredit();
       const st = U.byId('stamp-text');
       if (st) st.textContent = 'Travel Itinerary Builder v' + APP.version + ' · ' + APP.built + ' · ' + (AUTH.mode === 'server' ? 'server accounts' : 'local accounts');
-      if (ok) return APP.startSession(AUTH.user);
+      if (ok) {
+        if (APP.offlineSession) APP.toast('Signed in from this device — offline until the server is reachable.', '', 5000);
+        return APP.startSession(AUTH.user);
+      }
       APP.showAuth(APP.pendingAuthError || '');
       APP.pendingAuthError = '';
     }).catch(function (e) {

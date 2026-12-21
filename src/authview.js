@@ -106,12 +106,30 @@
       '<div class="or-divider"><span>or use your email</span></div>';
   }
 
+  function keepRow(prefix) {
+    const keep = APP.prefs.keepSignedIn !== false;
+    return '<label class="checkline" style="margin:12px 0 2px"><input type="checkbox" id="' + prefix + '-keep"' + (keep ? ' checked' : '') + '> ' +
+      'Keep me signed in on this device</label>' +
+      '<span class="tiny muted" style="display:block;margin-bottom:6px">' +
+      (AUTH.mode === 'server'
+        ? 'Stays signed in for a year — sign out any time from the account menu.'
+        : 'Stays signed in on this device until you sign out.') + '</span>';
+  }
+
+  function readKeep(prefix) {
+    const box = U.byId(prefix + '-keep');
+    if (!box) return;
+    APP.prefs.keepSignedIn = !!box.checked;
+    APP.savePrefs();
+  }
+
   function signInForm() {
     return '<form id="auth-signin" novalidate>' +
       '<div class="field"><label for="su-email">Email</label><input type="email" id="su-email" value="' + U.attr(pendingEmail) + '" placeholder="you@example.com" autocomplete="username" required></div>' +
       '<div class="field" style="margin-top:10px"><label for="su-pass">Password</label>' +
         '<input type="password" id="su-pass" placeholder="Your password" autocomplete="current-password">' +
         '<span class="hint">Leave empty if your account has no password.</span></div>' +
+      keepRow('su') +
       '<button class="btn btn-primary btn-block" type="submit" style="margin-top:14px">Sign in</button>' +
       '</form>';
   }
@@ -131,6 +149,7 @@
         '<span class="hint">' + (isFirst
           ? 'You are creating the first account, so it becomes the administrator. A password protects your trips from other people using this device.'
           : 'Without a password, anyone using this browser can open your trips. A password is recommended.') + '</span></div>' +
+      keepRow('cu') +
       '<button class="btn btn-primary btn-block" type="submit" style="margin-top:14px">Create account</button>' +
       (isFirst ? '<p class="tiny muted" style="margin-top:10px">The first account is the administrator and can see the user list.</p>' : '') +
       '</form>';
@@ -252,8 +271,8 @@
       if (!AUTH.user) APP.showAuth();
     });
     document.addEventListener('submit', function (e) {
-      if (e.target.id === 'auth-signin') { e.preventDefault(); doSignIn(); }
-      if (e.target.id === 'auth-create') { e.preventDefault(); doCreate(); }
+      if (e.target.id === 'auth-signin') { e.preventDefault(); readKeep('su'); doSignIn(); }
+      if (e.target.id === 'auth-create') { e.preventDefault(); readKeep('cu'); doCreate(); }
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && document.body.classList.contains('auth-locked')) {
@@ -269,7 +288,10 @@
     error = '';
     try {
       if (AUTH.mode === 'server') {
-        const res = await APP.API.call('/api/auth/login', { method: 'POST', body: { email: email, password: pass } });
+        const res = await APP.API.call('/api/auth/login', {
+          method: 'POST',
+          body: { email: email, password: pass, remember: APP.prefs.keepSignedIn !== false }
+        });
         AUTH.user = res.user;
         await APP.startSession(res.user, res.token);
         APP.toast('Welcome back, ' + res.user.name.split(' ')[0] + '.', 'ok');
@@ -295,7 +317,7 @@
         const code = (U.byId('cu-code') || {}).value || '';
         const res = await APP.API.call('/api/auth/register', {
           method: 'POST',
-          body: { name: name, email: email, password: pass, code: code }
+          body: { name: name, email: email, password: pass, code: code, remember: APP.prefs.keepSignedIn !== false }
         });
         AUTH.user = res.user;
         await APP.startSession(res.user, res.token);

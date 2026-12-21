@@ -39,6 +39,7 @@ function loadConfig() {
     allowedOrigins: cfg.allowedOrigins || [],
     adminEmail: (process.env.ADMIN_EMAIL || cfg.adminEmail || '').toLowerCase(),
     registrationCode: String(cfg.registrationCode || process.env.REGISTRATION_CODE || ''),
+    rememberDays: Number(cfg.rememberDays || process.env.REMEMBER_DAYS || 365),
     freeTripLimit: Number(cfg.freeTripLimit || process.env.FREE_TRIP_LIMIT || 3),
     planPrice: Number(cfg.planPrice || process.env.PLAN_PRICE || 499),
     planCurrency: String(cfg.planCurrency || process.env.PLAN_CURRENCY || 'INR'),
@@ -384,11 +385,12 @@ async function enforceTripLimit(user, existing) {
 let SECRET = '';
 async function loadSecret() { SECRET = (await fsp.readFile(SECRET_FILE, 'utf8')).trim(); }
 
-function signToken(user) {
+function signToken(user, remember) {
+  const days = remember ? Math.max(CONFIG.tokenDays, CONFIG.rememberDays || 365) : CONFIG.tokenDays;
   const payload = {
     uid: user.id, role: user.role,
     iat: Date.now(),
-    exp: Date.now() + CONFIG.tokenDays * 86400000
+    exp: Date.now() + days * 86400000
   };
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
@@ -465,12 +467,18 @@ function readBody(req, limitBytes) {
   });
 }
 
+/* The Android app loads its pages from this WebView origin, so it is allowed by default. */
+const APP_ORIGINS = ['https://appassets.androidplatform.net', 'http://appassets.androidplatform.net'];
+
 function cors(req, res) {
   const origin = req.headers.origin;
   if (!origin) return;
-  const allowed = CONFIG.allowedOrigins.length
-    ? CONFIG.allowedOrigins.indexOf(origin) !== -1
-    : origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host;
+  const sameOrigin = origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host;
+  const allowed = CONFIG.allowedOrigins.indexOf('*') !== -1
+    ? true                                        // config opted into every origin
+    : CONFIG.allowedOrigins.length
+      ? CONFIG.allowedOrigins.indexOf(origin) !== -1
+      : sameOrigin || APP_ORIGINS.indexOf(origin) !== -1;
   if (allowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -895,7 +903,7 @@ async function handleApi(req, res, url) {
       }
     } catch (e) { /* sharing is best-effort at registration */ }
 
-    return sendJSON(res, 201, { user: publicUser(user), token: signToken(user) });
+    return sendJSON(res, 201, { user: publicUser(user), token: signToken(user, !!body.remember), remember: !!body.remember });
   }
 
   /* login */
@@ -924,7 +932,7 @@ async function handleApi(req, res, url) {
       if (i >= 0) { fresh[i].lastLoginAt = user.lastLoginAt; await writeUsers(fresh); }
     });
     log('login', email);
-    return sendJSON(res, 200, { user: publicUser(user), token: signToken(user) });
+    return sendJSON(res, 200, { user: publicUser(user), token: signToken(user, !!body.remember), remember: !!body.remember });
   }
 
   /* me */
