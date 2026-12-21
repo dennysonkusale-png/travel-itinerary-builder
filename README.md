@@ -184,6 +184,19 @@ BUDGET ₹25,000     SPENT SO FAR ₹4,900 (3 entries)     LEFT ₹20,100
 - Activities and days hold **several photos each** (the first is the cover), and they all appear in the gallery under *Photos on activities* / *Photos by day*.
 - If the device runs out of space the upload stops cleanly: the photos already added are kept and the app says how many, suggesting a ZIP backup.
 
+### Importing a photo backup
+
+**Import / Export → Import photos** (also a button in the Gallery) takes the ZIP you downloaded earlier and
+puts the photos back:
+
+- `tib-photos-….zip` — one folder per trip; each folder is matched to the trip **by its name**, anything
+  else goes into the trip you have open.
+- a **full copy with photos** archive — matched exactly by trip and activity, because it carries
+  `photos/index.json`.
+- loose image files — imported like a normal upload (resized, thumbnails generated).
+
+It tells you what happened: *3 photos imported (3 → Goa 2027)*.
+
 ### Reminders and a full copy when you want one
 
 - If photos have not been downloaded for **30 days** (or ever), a card appears on the Dashboard and in

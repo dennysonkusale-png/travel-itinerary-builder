@@ -7,7 +7,7 @@
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.12.0';
+  APP.version = '3.13.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 

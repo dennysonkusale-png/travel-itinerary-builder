@@ -2940,7 +2940,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.12.0';
+  APP.version = '3.13.0';
   APP.built = '13 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -11101,6 +11101,207 @@ body.readonly .card:has(.quick-add){display:none!important}
                : '<button class="btn" data-act="photos-remind-off">Turn reminders off</button>') +
         '</div></div>';
       return html + card;
+    };
+  }
+})();
+
+/* =====================================================================
+   Bringing downloaded photos back in
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U, IO = APP.IO;
+  if (!IO || !IO.zipRead) return;
+  APP.actions = APP.actions || {};
+
+  const IMAGE_RE = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i;
+
+  function bytesToDataUrl(bytes, name) {
+    let mime = 'image/jpeg';
+    if (/\.png$/i.test(name)) mime = 'image/png';
+    else if (/\.webp$/i.test(name)) mime = 'image/webp';
+    else if (/\.gif$/i.test(name)) mime = 'image/gif';
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return 'data:' + mime + ';base64,' + btoa(bin);
+  }
+
+  /** Find the trip a folder name belongs to (folder names are slugged titles). */
+  function matchTrip(folder, trips) {
+    if (!folder) return null;
+    const f = String(folder).toLowerCase();
+    return trips.find(function (t) {
+      return U.safeFile(t.title || '').toLowerCase() === f;
+    }) || trips.find(function (t) {
+      return (t.title || '').toLowerCase().indexOf(f) !== -1 || f.indexOf(U.safeFile(t.title || '').toLowerCase()) !== -1;
+    }) || null;
+  }
+
+  /**
+   * Import photos from a downloaded ZIP (plain photo archive or the full copy
+   * with photos) or from loose image files. Returns a summary.
+   */
+  APP.importPhotos = async function (files, opts) {
+    opts = opts || {};
+    const list = Array.prototype.slice.call(files || []);
+    if (!list.length) return { added: 0 };
+    const trips = APP.trips || [];
+    const active = APP.activeTrip();
+    const loose = [];
+    let added = 0;
+    const perTrip = {};
+    const unmatched = [];
+
+    for (const file of list) {
+      if (/\.zip$/i.test(file.name || '') || file.type === 'application/zip') {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let entries;
+        try { entries = await IO.zipRead(bytes); } catch (e) {
+          APP.toast('That ZIP could not be read: ' + e.message, 'err', 6000);
+          continue;
+        }
+        const map = {};
+        entries.forEach(function (en) { map[en.name] = en.data; });
+
+        // 1) a full archive carries an exact index
+        if (map['photos/index.json']) {
+          let index = [];
+          try { index = JSON.parse(IO.text(map['photos/index.json'])); } catch (e) { index = []; }
+          const byTrip = {};
+          index.forEach(function (item) {
+            const data = map[item.file];
+            if (!data) return;
+            (byTrip[item.tripId] = byTrip[item.tripId] || []).push({ item: item, data: data });
+          });
+          Object.keys(byTrip).forEach(function (tripId) {
+            const trip = trips.find(function (t) { return t.id === tripId; }) || active;
+            if (!trip) return;
+            byTrip[tripId].forEach(function (rec) {
+              const src = bytesToDataUrl(rec.data, rec.item.file);
+              if (rec.item.activityId) {
+                const act = APP.allActivities(trip).find(function (a) { return a.id === rec.item.activityId; });
+                if (act) {
+                  act.photos = act.photos || [];
+                  act.photos.push({ id: U.uid('ph'), src: src, caption: rec.item.caption || '' });
+                  if (!act.photo) act.photo = src;
+                  added++; perTrip[trip.title || trip.id] = (perTrip[trip.title || trip.id] || 0) + 1;
+                  return;
+                }
+              }
+              trip.gallery = trip.gallery || [];
+              trip.gallery.push({ id: U.uid('ph'), src: src, caption: rec.item.caption || '',
+                date: rec.item.date || U.todayISO(), dayId: rec.item.dayId || '' });
+              added++; perTrip[trip.title || trip.id] = (perTrip[trip.title || trip.id] || 0) + 1;
+            });
+          });
+          continue;
+        }
+
+        // 2) a plain photo archive: one folder per trip (named after the trip)
+        for (const name of Object.keys(map)) {
+          if (!IMAGE_RE.test(name)) continue;                       // README.txt, manifest.json …
+          if (name.indexOf('photos/index.json') === 0) continue;
+          const parts = name.split('/').filter(Boolean);
+          let folder = '';
+          if (parts.length >= 3) folder = parts[0] === 'photos' ? parts[1] : parts[0];
+          else if (parts.length === 2) folder = parts[0];
+          const trip = matchTrip(folder, trips) || active;
+          if (!trip) { unmatched.push(name); continue; }
+          const src = bytesToDataUrl(map[name], name);
+          trip.gallery = trip.gallery || [];
+          trip.gallery.push({ id: U.uid('ph'), src: src, caption: '', date: U.todayISO(), dayId: '' });
+          added++; perTrip[trip.title || trip.id] = (perTrip[trip.title || trip.id] || 0) + 1;
+        }
+        continue;
+      }
+      if (IMAGE_RE.test(file.name || '') || /^image\//.test(file.type || '')) loose.push(file);
+    }
+
+    // 3) loose image files go through the normal photo pipeline (resized, thumbnails)
+    if (loose.length) {
+      const res = await APP.addPhotos(loose, { trip: active });
+      added += (res.added || []).length;
+      if (active) perTrip[active.title || active.id] = (perTrip[active.title || active.id] || 0) + (res.added || []).length;
+    }
+
+    if (added) await APP.saveTrip(active);
+    if (APP.renderView) APP.renderView();
+    const summary = Object.keys(perTrip).map(function (k) { return perTrip[k] + ' → ' + k; }).join(' · ');
+    if (added) {
+      APP.toast(added + ' photo' + (added === 1 ? '' : 's') + ' imported' + (summary ? ' (' + summary + ')' : ''), 'ok', 6000);
+    } else {
+      APP.toast('No photos found in those files.', '', 5000);
+    }
+    if (unmatched.length) {
+      APP.toast(unmatched.length + ' photo(s) had no matching trip and were skipped.', '', 6000);
+    }
+    return { added: added, perTrip: perTrip, unmatched: unmatched };
+  };
+
+  /* ------------------------------------------------------------ entry points */
+  APP.photoImportCard = function () {
+    return '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Import photos</h2></div>' +
+      '<p class="small muted" style="margin:0 0 10px">Bring back a photo backup you downloaded earlier — the ' +
+      '<strong>tib-photos-…zip</strong> or a <strong>full copy with photos</strong> archive, or just pick image files. ' +
+      'Photos are matched to the trip by its name; anything else goes into the trip you have open.</p>' +
+      '<div class="row" style="gap:8px">' +
+        '<span class="btn filebtn">' + APP.ico('upload') + ' Choose a ZIP or photos' +
+          '<input type="file" accept="image/*,.zip,application/zip" multiple id="photo-import-input"></span>' +
+        '<span class="tiny muted" id="photo-import-note">Nothing selected yet</span>' +
+      '</div></div>';
+  };
+
+  APP.bindPhotoImport = function () {
+    const inp = U.byId('photo-import-input');
+    if (!inp || inp._wired) return;
+    inp._wired = true;
+    inp.addEventListener('change', async function () {
+      const files = Array.prototype.slice.call(inp.files || []);
+      inp.value = '';
+      if (!files.length) return;
+      const note = U.byId('photo-import-note');
+      if (note) note.textContent = 'Importing ' + files.length + ' file(s)…';
+      try {
+        await APP.importPhotos(files, {});
+      } catch (e) {
+        APP.toast('Import failed: ' + e.message, 'err', 6000);
+      }
+      if (note) note.textContent = 'Nothing selected yet';
+    });
+  };
+
+  // a button in the gallery header
+  const baseGallery = APP.views.gallery;
+  APP.views.gallery = function () {
+    let html = baseGallery();
+    const btn = '<span class="btn filebtn" title="Import a downloaded photo backup">' + APP.ico('upload') +
+      ' Import photos<input type="file" accept="image/*,.zip,application/zip" multiple id="photo-import-input"></span>';
+    html = html.replace(/(<span class="btn filebtn"[^>]*>[\s\S]*?id="gallery-camera"[\s\S]*?<\/span>)/, '$1' + btn);
+    return html;
+  };
+  const baseBindGallery = APP.bindGallery;
+  APP.bindGallery = function () {
+    baseBindGallery();
+    APP.bindPhotoImport();
+  };
+
+  // and a card on the Import / Export page
+  const baseIo = APP.views.io;
+  if (baseIo) {
+    APP.views.io = function () {
+      let html = baseIo();
+      html = html.replace('<div class="card"', APP.photoImportCard() + '<div class="card"');
+      return html;
+    };
+  }
+  const baseBindIO = APP.bindIO;
+  if (baseBindIO) {
+    APP.bindIO = function () {
+      baseBindIO();
+      APP.bindPhotoImport();
     };
   }
 })();

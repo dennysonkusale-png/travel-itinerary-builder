@@ -207,6 +207,15 @@
 | 136 | The Dashboard stat is labelled “Actual spending · all trips” with the budget share | Pass |
 | 137 | The Daily summary chip and “Spent this day” row agree | Pass |
 
+### Importing a photo backup (v3.13.0)
+| # | Check | Result |
+|---|---|---|
+| 138 | A downloaded photo ZIP can be imported back | Pass |
+| 139 | Photos are matched to the trip by its name | Pass |
+| 140 | A full archive with photos restores them into the right trip | Pass |
+| 141 | Loose image files import like a normal upload | Pass |
+| 142 | The Gallery and Import / Export both offer the import | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.
