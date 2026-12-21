@@ -216,6 +216,16 @@
 | 141 | Loose image files import like a normal upload | Pass |
 | 142 | The Gallery and Import / Export both offer the import | Pass |
 
+### Map provider choice (v3.14.0)
+| # | Check | Result |
+|---|---|---|
+| 143 | Settings offers OpenStreetMap, Google Maps and Apple Maps | Pass |
+| 144 | OpenStreetMap is the default and draws with markers | Pass |
+| 145 | Choosing Google without a key falls back to OSM and explains why | Pass |
+| 146 | A configured key selects Google; Apple needs its token | Pass |
+| 147 | “Open in …” links follow the chosen provider | Pass |
+| 148 | Activities carry an “Open in <provider>” button | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

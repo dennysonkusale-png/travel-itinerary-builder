@@ -284,6 +284,7 @@
         '</div>' +
       '</div>' +
       '<div class="tl-actions">' +
+        (APP.mapLinkButton ? APP.mapLinkButton(a.lat, a.lng, a.title || a.location) : '') +
         '<button class="icon-btn' + (a.done ? ' on' : '') + '" data-act="toggle-activity-done" data-day="' + U.attr(day.id) + '" data-id="' + U.attr(a.id) + '" title="Mark completed" aria-label="Mark completed">' + APP.ico('check') + '</button>' +
         '<button class="icon-btn' + (a.fav ? ' on' : '') + '" data-act="toggle-activity-fav" data-day="' + U.attr(day.id) + '" data-id="' + U.attr(a.id) + '" title="Favourite" aria-label="Favourite">' + APP.ico('star') + '</button>' +
         '<button class="icon-btn" data-act="edit-activity" data-day="' + U.attr(day.id) + '" data-id="' + U.attr(a.id) + '" title="Edit" aria-label="Edit">' + APP.ico('edit') + '</button>' +

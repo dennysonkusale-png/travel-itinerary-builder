@@ -201,38 +201,16 @@
     APP.allActivities(t).forEach(function (a) {
       if (a.lat && a.lng) pts.push({ lat: +a.lat, lng: +a.lng, label: a.title, kind: 'activity', date: a.startDate });
     });
+    if (APP.drawMap) {
+      APP.drawMap(box, pts, {});
+      return;
+    }
     if (!window.L) {
       box.innerHTML = '<div class="map-fallback"><div>' + APP.ico('globe') +
         '<p class="small" style="margin-top:8px">The map library could not load (it needs an internet connection).<br>' +
         'Your destinations and their coordinates are listed in this section.</p></div></div>';
       return;
     }
-    if (!pts.length) {
-      box.innerHTML = '<div class="map-fallback"><div>' + APP.ico('pin') +
-        '<p class="small" style="margin-top:8px">No coordinates yet. Add latitude and longitude to a destination or activity — ' +
-        'or press “Find coordinates” on a destination and the map fills in.</p></div></div>';
-      return;
-    }
-    if (APP.mapInstance) { try { APP.mapInstance.remove(); } catch (e) {} APP.mapInstance = null; }
-    const map = L.map(box, { scrollWheelZoom: false }).setView([pts[0].lat, pts[0].lng], 6);
-    APP.mapInstance = map;
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(map);
-    const latlngs = [];
-    pts.forEach(function (p) {
-      const icon = L.divIcon({
-        className: '', html: '<div style="width:26px;height:26px;border-radius:50%;background:' + APP.prefs.accent +
-          ';border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:grid;place-items:center;color:#fff;font-size:11px">' +
-          (p.kind === 'destination' ? '★' : '•') + '</div>', iconSize: [26, 26], iconAnchor: [13, 13]
-      });
-      L.marker([p.lat, p.lng], { icon: icon, title: p.label }).addTo(map)
-        .bindPopup('<strong>' + U.esc(p.label || '') + '</strong>' + (p.date ? '<br>' + U.esc(U.fmtDate(p.date)) : ''));
-      latlngs.push([p.lat, p.lng]);
-    });
-    if (latlngs.length > 1) L.polyline(latlngs, { color: APP.prefs.accent, weight: 3, opacity: .6, dashArray: '6 6' }).addTo(map);
-    try { map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30] }); } catch (e) {}
-    setTimeout(function () { try { map.invalidateSize(); } catch (e) {} }, 200);
   };
 
   APP.actions['geocode-destination'] = function (el) {

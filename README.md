@@ -151,6 +151,19 @@ A small credit sits at the bottom of the menu and in the app footer, and it is p
 exported HTML/PDF reports. Change the label, name and link — or hide it — in **Settings → Designed by**.
 The default is *Designed & built by Denny Sonkusale*.
 
+## Maps: OpenStreetMap, Google Maps or Apple Maps
+
+**Settings → Maps** lets each person choose:
+
+| Choice | What it needs | What happens |
+|---|---|---|
+| **OpenStreetMap** (default) | nothing | Maps draw straight away, free |
+| **Google Maps** | a Google Maps API key (Maps JavaScript API) | Maps draw with Google tiles; without a key the app says so and keeps using OpenStreetMap |
+| **Apple Maps** | a MapKit JS token from an Apple Developer account | Maps draw with Apple MapKit JS; without a token it falls back the same way |
+
+The choice also changes every **“Open in …”** button on activities, so tapping it opens that place in the
+map app you actually use (Google Maps, Apple Maps or openstreetmap.org). Keys are stored on the device only.
+
 ## The running total follows you
 
 A strip sits under every trip's header — on the itinerary, budget, food, gallery, every trip page:

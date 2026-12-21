@@ -836,3 +836,14 @@ body.readonly .card:has(.quick-add){display:none!important}
 .money-strip.over .ms-bar i{background:var(--danger)}
 .ms-go{margin-left:auto;color:var(--muted);display:grid;place-items:center}
 .money-strip:hover .ms-go{color:var(--accent)}
+
+/* map provider settings */
+.map-opts{display:flex;flex-direction:column;gap:8px}
+.map-opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);
+  border-radius:12px;cursor:pointer;background:var(--panel)}
+.map-opt.picked,.map-opt:has(input:checked){border-color:color-mix(in srgb, var(--accent) 45%, var(--line));background:var(--accent-soft)}
+.map-opt input{margin-top:3px}
+.map-opt span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.map-opt strong{font-size:.88rem}
+.mk-pin{width:22px;height:22px;border-radius:50% 50% 50% 0;background:#c0392b;border:2px solid #fff;
+  transform:rotate(-45deg);box-shadow:0 2px 6px rgba(0,0,0,.3)}
