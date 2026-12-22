@@ -100,7 +100,10 @@ Install: copy the file to the phone, allow “install unknown apps” for your b
 - Built by [`.github/workflows/android.yml`](.github/workflows/android.yml) on every change; pushing a `v*` tag publishes a release with the APK attached.
 - Source and build notes: [`android/README.md`](android/README.md).
 - **Bring your trips across:** in the app, *Import / Export → Choose file* and pick a `.json` or `.zip` backup from Downloads — or tap the backup in your Files app and choose **Travel Planner**. It opens the usual preview, so nothing changes until you confirm.
-- Debug-signed, so it is for testing and sharing, **not** the Play Store. A store build needs your own keystore.
+- Debug-signed by default, so it is for testing and sharing, **not** the Play Store. The release
+  workflow does sign a proper release build when you add the `ANDROID_KEYSTORE_BASE64`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` repository secrets —
+  see `.github/workflows/android.yml`.
 - Printing is not available inside the app (WebView cannot print) — use **Export → PDF**; the app tells you this when you tap Print.
 - Prefer no APK? The PWA installs from Chrome: open the [live demo](#live-demo) → menu → *Add to Home screen*.
 
@@ -422,6 +425,8 @@ How it is enforced:
 - **No account list on the sign-in screen.** Each person types their own email. Previously the app offered a “choose an account” list, which showed everyone's name and email — that is gone.
 - **No account enumeration.** A wrong password and an unknown email return the same message, so the form cannot be used to discover who has an account.
 - **Clean sign-out.** Signing out clears trips, import previews, the active trip, last-export details, the sync queue and the session — nothing of the previous user is left in the next session.
+
+**How the session is carried.** In server mode the token issued at sign-in is kept in browser storage — `localStorage` when "remember me" is on, `sessionStorage` when it is off — and sent as a bearer token on each request. Any script running on the page could read it, which is why this app loads no third-party code beyond its pinned libraries, escapes everything it renders, and serves its own fonts. A deployment that needs the token hidden from scripts altogether should terminate the API behind HttpOnly cookies.
 
 **The one caveat, stated plainly:** in *local mode* the data lives in the browser, so anyone who can open developer tools on that device can read the browser's own storage (including password *hashes*, never plaintext). Local accounts keep honest users apart; they are not a defence against someone with access to the device. Use **server mode** when that matters — there, records are separated on the server and a member's token can only reach their own data.
 
