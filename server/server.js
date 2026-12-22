@@ -1328,10 +1328,17 @@ async function handleApi(req, res, url) {
 
 /* ------------------------------------------------------------------- static */
 async function serveStatic(req, res, url) {
-  let rel = decodeURIComponent(url.pathname);
+  let rel;
+  try { rel = decodeURIComponent(url.pathname); }
+  catch (e) { return send(res, 400, 'Bad request'); }
   if (rel === '/' || rel === '') rel = '/index.html';
   const filePath = path.normalize(path.join(CONFIG.appDir, rel));
-  if (!filePath.startsWith(CONFIG.appDir)) return send(res, 403, 'Forbidden');
+  /* Containment is checked by relative path, not by prefix: a plain
+     startsWith() also accepts a sibling directory whose name merely begins
+     with the app dir (APP_DIR=/app/app would serve /app/app-notes/...).
+     %2e%2e segments survive the URL parser, so this is reachable. */
+  const within = path.relative(CONFIG.appDir, filePath);
+  if (within.startsWith('..') || path.isAbsolute(within)) return send(res, 403, 'Forbidden');
   let stat = null;
   try { stat = await fsp.stat(filePath); } catch (e) { stat = null; }
   if (!stat || stat.isDirectory()) {
