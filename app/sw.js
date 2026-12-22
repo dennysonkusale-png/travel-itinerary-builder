@@ -34,6 +34,15 @@ self.addEventListener('activate', event => {
           .filter(k => k.indexOf(CACHE_PREFIX) === 0 && k !== CACHE_VERSION)   // ours only
           .map(k => caches.delete(k))
       ))
+      /* Drop any API response cached by an earlier version of this worker. The
+         cache is keyed by URL alone, so a response fetched for one account would
+         otherwise be handed to the next person who signs in here. */
+      .then(() => caches.open(CACHE_VERSION))
+      .then(cache => cache.keys()
+        .then(reqs => Promise.all(reqs
+          .filter(r => new URL(r.url).pathname.indexOf('/api/') === 0)
+          .map(r => cache.delete(r))))
+        .catch(() => Promise.resolve()))
       .then(() => self.clients.claim())
   );
 });
@@ -42,6 +51,13 @@ self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+
+  /* Never cache API traffic. Those responses belong to whoever was signed in,
+     and the cache is matched on the URL alone — no Authorization header — so a
+     cached /api/trips or /api/auth/me would be served to the next account on
+     this browser. Trips are kept in IndexedDB for offline use, so nothing here
+     is needed to work without a network. */
+  if (url.origin === self.location.origin && url.pathname.indexOf('/api/') === 0) return;
 
   // App navigation: network first, fall back to the cached shell (offline)
   if (req.mode === 'navigate') {
