@@ -8,6 +8,7 @@ WORKDIR /app
 COPY server/package.json server/package.json
 COPY server/server.js server/server.js
 COPY server/config.example.json server/config.example.json
+COPY VERSION VERSION
 COPY app/ app/
 
 RUN mkdir -p server/data && addgroup -S app && adduser -S app -G app && chown -R app:app /app

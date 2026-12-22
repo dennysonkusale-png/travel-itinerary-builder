@@ -26,12 +26,18 @@ jobs:
       - name: Rebuild the app and check it matches the committed build
         run: |
           python3 src/build.py /tmp/rebuilt.html
-          if ! cmp -s /tmp/rebuilt.html app/index.html; then
+          # The build stamps the day it ran into APP.built, so the two files can
+          # never be byte-identical after the day of the commit. Compare
+          # everything except that one line: this still catches any drift in the
+          # sources, which is what the check is for.
+          sed -E "s/APP\.built = '[^']*';/APP.built = 'DATE';/" /tmp/rebuilt.html > /tmp/rebuilt.norm.html
+          sed -E "s/APP\.built = '[^']*';/APP.built = 'DATE';/" app/index.html > /tmp/committed.norm.html
+          if ! cmp -s /tmp/rebuilt.norm.html /tmp/committed.norm.html; then
             echo "::error::app/index.html is out of date. Run: python3 src/build.py app/index.html"
-            diff <(head -c 2000 /tmp/rebuilt.html) <(head -c 2000 app/index.html) || true
+            diff /tmp/rebuilt.norm.html /tmp/committed.norm.html | head -40 || true
             exit 1
           fi
-          echo "Build is reproducible and up to date."
+          echo "Build matches the committed app (the build date is ignored)."
 
       - name: Start the server
         run: |

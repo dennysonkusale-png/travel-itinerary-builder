@@ -22,6 +22,19 @@ const { URL } = require('node:url');
 
 /* ------------------------------------------------------------------ config */
 const ROOT = __dirname;
+
+/* One version for the app, the server and the API. The VERSION file is the
+   source of truth — the build reads the same file — and the constant is only a
+   fallback for a deployment that forgot to copy it. */
+const APP_VERSION = (() => {
+  for (const candidate of [path.join(ROOT, '..', 'VERSION'), path.join(ROOT, 'VERSION')]) {
+    try {
+      const v = fs.readFileSync(candidate, 'utf8').trim().split('\n')[0].trim();
+      if (v) return v;
+    } catch (e) { /* try the next location */ }
+  }
+  return '3.20.0';
+})();
 function loadConfig() {
   const args = process.argv.slice(2);
   const cfgIdx = args.indexOf('--config');
@@ -739,7 +752,7 @@ async function handleApi(req, res, url) {
   if (parts[0] === 'health' && method === 'GET') {
     return sendJSON(res, 200, {
       app: 'travel-itinerary-builder',
-      version: '3.3.0',
+      version: APP_VERSION,
       schema: 2,
       host: req.headers.host,
       features: {
@@ -1317,7 +1330,7 @@ async function handleApi(req, res, url) {
       accounts.push(Object.assign(publicUser(u), { trips: await listTrips(u.id) }));
     }
     return sendJSON(res, 200, {
-      app: 'Travel Itinerary Builder', app_version: '3.3.0', schema_version: 2,
+      app: 'Travel Itinerary Builder', app_version: APP_VERSION, schema_version: 2,
       exported_at: nowISO(), accounts, activity: await readActivity(500)
     });
   }
