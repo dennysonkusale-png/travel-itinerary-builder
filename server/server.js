@@ -202,6 +202,17 @@ function baseUrlOf(req) {
   return proto + '://' + (req.headers.host || 'localhost');
 }
 
+/* Where a sign-in may send someone afterwards. Only a path on this site is
+   allowed: an absolute URL or a protocol-relative one (//host, /\host) would
+   carry the session token in the fragment to another origin. */
+function safeRedirectPath(value) {
+  const raw = String(value == null ? '/' : value).slice(0, 200).trim();
+  if (raw.charAt(0) !== '/') return '/';
+  if (raw.charAt(1) === '/' || raw.charAt(1) === '\\') return '/';
+  if (/[\r\n]/.test(raw)) return '/';
+  return raw;
+}
+
 function oauthState(payload) {
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
@@ -633,12 +644,20 @@ async function readActivity(limit) {
 }
 
 /* -------------------------------------------------------------------- email */
+/* A header value may not carry a line break: one would end the header and let
+   the rest become new ones (Bcc:, a second body part). Applied at the sink so
+   every caller is covered, whatever it passes in. */
+function headerValue(value, limit) {
+  return String(value == null ? '' : value).replace(/[\r\n]+/g, ' ').trim().slice(0, limit || 200);
+}
+
 function buildEml({ to, from, subject, text, filename, contentType, base64 }) {
   const boundary = 'tib-' + crypto.randomBytes(8).toString('hex');
+  const safeName = headerValue(filename, 120).replace(/["\\]/g, '_') || 'attachment';
   const lines = [
-    'From: ' + from,
-    'To: ' + to,
-    'Subject: ' + subject,
+    'From: ' + headerValue(from),
+    'To: ' + headerValue(to),
+    'Subject: ' + headerValue(subject, 300),
     'MIME-Version: 1.0',
     'Content-Type: multipart/mixed; boundary="' + boundary + '"',
     'Date: ' + new Date().toUTCString(),
@@ -650,8 +669,8 @@ function buildEml({ to, from, subject, text, filename, contentType, base64 }) {
     text || '',
     '',
     '--' + boundary,
-    'Content-Type: ' + (contentType || 'application/octet-stream') + '; name="' + filename + '"',
-    'Content-Disposition: attachment; filename="' + filename + '"',
+    'Content-Type: ' + (headerValue(contentType, 100) || 'application/octet-stream') + '; name="' + safeName + '"',
+    'Content-Disposition: attachment; filename="' + safeName + '"',
     'Content-Transfer-Encoding: base64',
     '',
     (base64.match(/.{1,76}/g) || []).join('\r\n'),
@@ -748,7 +767,7 @@ async function handleApi(req, res, url) {
     const provider = parts[2];
     const cfg = providerConfig(provider);
     if (!cfg) return sendJSON(res, 404, { error: 'That sign-in provider is not enabled on this server.' });
-    const redirectTo = String(url.searchParams.get('redirect') || '/').slice(0, 200);
+    const redirectTo = safeRedirectPath(url.searchParams.get('redirect'));
     const state = crypto.randomBytes(16).toString('base64url');
     const pkce = pkcePair();
     pendingFlows.set(state, { provider: provider, verifier: pkce.verifier, created: Date.now(), redirect: redirectTo });
@@ -831,7 +850,7 @@ async function handleApi(req, res, url) {
       const user = await upsertOauthUser(provider, profile);
       const token = signToken(user);
       // the token travels in the fragment so it is never sent to a server or logged
-      res.writeHead(302, { Location: (flow.redirect || '/') + '#oauth=' + encodeURIComponent(token), 'Cache-Control': 'no-store' });
+      res.writeHead(302, { Location: safeRedirectPath(flow.redirect) + '#oauth=' + encodeURIComponent(token), 'Cache-Control': 'no-store' });
       return res.end();
     } catch (e) {
       log('oauth failed', provider, (e && (e.stack || e.message)) || String(e));
@@ -1306,6 +1325,10 @@ async function handleApi(req, res, url) {
   /* email */
   if (parts[0] === 'email' && method === 'POST') {
     const u = requireAuth();
+    /* One account should not be able to use this server as a mail relay. */
+    if (!rateLimit('email:' + u.id, 30, 60 * 60 * 1000)) {
+      return sendJSON(res, 429, { error: 'Too many emails from this account. Try again later.' });
+    }
     const body = await readBody(req, CONFIG.maxBodyMB * 1e6);
     const to = String(body.to || u.email).trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return sendJSON(res, 400, { error: 'A valid recipient address is required.' });
