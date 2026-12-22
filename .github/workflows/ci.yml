@@ -9,6 +9,10 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    # Nothing here writes to the repository: it lints, starts the server and
+    # runs the checks. Keep the token read-only.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
