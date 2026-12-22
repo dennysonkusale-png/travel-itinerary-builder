@@ -281,6 +281,19 @@
 | 182 | Chart.js, Leaflet and jsPDF are precached with the shell | Pass |
 | 183 | App, footer, service-worker cache and APK share one version (VERSION file) | Pass |
 
+### Trial (v3.21.0)
+| # | Check | Result |
+|---|---|---|
+| 184 | A new account gets a 30-day trial alongside the 3-trip allowance | Pass |
+| 185 | The chip shows trips used and days left | Pass |
+| 186 | The 3-trip cap still stops the fourth trip during the trial | Pass |
+| 187 | After 30 days creation is blocked by time, not by the cap | Pass |
+| 188 | The paywall explains the trial ended and offers buy + licence key | Pass |
+| 189 | Existing trips still open and export after expiry | Pass |
+| 190 | A banner appears in the last week | Pass |
+| 191 | Server: 402 `TRIAL_ENDED`, editing allowed, Pro removes it | Pass |
+| 192 | Admin can change or backdate the trial | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

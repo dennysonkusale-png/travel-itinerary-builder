@@ -913,7 +913,7 @@ body.readonly .card:has(.quick-add){display:none!important}
     <main class="view" id="view" tabindex="-1" role="main"></main>
 
     <footer class="buildstamp">
-      <span id="stamp-text">Travel Itinerary Builder v3.20.0</span>
+      <span id="stamp-text">Travel Itinerary Builder v3.21.0</span>
       <span class="dot">•</span>
       <span>Works offline · Data stored locally in this browser</span>
       <span class="dot" id="credit-dot">•</span>
@@ -941,7 +941,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
 
   const APP = (window.APP = window.APP || {});
-  APP.version = '3.20.0';
+  APP.version = '3.21.0';
   APP.built = '22 Dec 2026';
   APP.trips = [];          // replaced by the stored trips once the data layer opens
   APP.itinDay = null;
@@ -2429,7 +2429,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.20.0';
+  APP.version = '3.21.0';
   APP.built = '22 Dec 2026';
   APP.SCHEMA = 2;
   APP.schemaVersion = 2;
@@ -3118,7 +3118,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.20.0';
+  APP.version = '3.21.0';
   APP.built = '22 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -13024,16 +13024,41 @@ body.readonly .card:has(.quick-add){display:none!important}
   APP.planState = APP.planState || { info: null, loading: false };
 
   /* --------------------------------------------------------------- plan info */
+  APP.TRIAL_DAYS = 30;
+
   APP.plan = function () {
     const user = AUTH.user || {};
     const p = user.plan || {};
-    const limit = p.tier === 'pro' ? null : APP.FREE_TRIP_LIMIT;
+    const pro = p.tier === 'pro';
+    const limit = pro ? null : APP.FREE_TRIP_LIMIT;
+    const since = p.since || user.createdAt || null;
+    const days = p.trialDays != null ? Number(p.trialDays) : APP.TRIAL_DAYS;
+    let trialEndsAt = null;
+    let daysLeft = null;
+    if (since && days > 0) {
+      trialEndsAt = new Date(new Date(since).getTime() + days * 86400000).toISOString();
+      daysLeft = Math.max(0, Math.ceil((new Date(trialEndsAt).getTime() - Date.now()) / 86400000));
+    }
     return {
-      tier: p.tier === 'pro' ? 'pro' : 'free',
+      tier: pro ? 'pro' : 'free',
       limit: limit,
-      since: p.since || null,
-      source: p.source || null
+      since: since,
+      source: p.source || null,
+      trialDays: days,
+      trialEndsAt: trialEndsAt,
+      daysLeft: daysLeft,
+      trialExpired: pro ? false : (trialEndsAt ? Date.now() > new Date(trialEndsAt).getTime() : false)
     };
+  };
+
+  /** Short sentence for chips and banners. */
+  APP.trialText = function () {
+    const plan = APP.plan();
+    if (plan.tier === 'pro') return 'Pro · unlimited trips';
+    if (!plan.trialEndsAt) return APP.tripCount() + ' of ' + plan.limit + ' free trips';
+    if (plan.trialExpired) return 'Free trial ended';
+    const trips = APP.tripCount();
+    return trips + ' of ' + plan.limit + ' trips · ' + plan.daysLeft + ' day' + (plan.daysLeft === 1 ? '' : 's') + ' left';
   };
   APP.isPro = function () { return APP.plan().tier === 'pro'; };
   APP.tripCount = function () {
@@ -13042,41 +13067,58 @@ body.readonly .card:has(.quick-add){display:none!important}
   APP.planRemaining = function () {
     const plan = APP.plan();
     if (plan.tier === 'pro') return Infinity;
+    if (plan.trialExpired) return 0;
     return Math.max(0, plan.limit - APP.tripCount());
   };
   APP.canCreateTrip = function () { return APP.planRemaining() > 0; };
 
+  /** Why creating a trip is blocked, in plain words ('' when it is not). */
+  APP.planBlockReason = function () {
+    const plan = APP.plan();
+    if (plan.tier === 'pro') return '';
+    if (plan.trialExpired) return 'Your ' + plan.trialDays + '-day free trial ended on ' + U.fmtDate(String(plan.trialEndsAt).slice(0, 10)) + '. Your trips stay available — Pro lets you add more.';
+    if (APP.tripCount() >= plan.limit) return 'You have used all ' + plan.limit + ' free trips. Pro removes the limit.';
+    return '';
+  };
+
   APP.planChip = function () {
     const plan = APP.plan();
     if (plan.tier === 'pro') return '<span class="chip ok">' + APP.ico('star') + ' Pro</span>';
-    const used = APP.tripCount();
-    return '<span class="chip' + (used >= plan.limit ? ' warn' : '') + '">' + used + ' of ' + plan.limit + ' free trips</span>';
+    const warn = APP.tripCount() >= plan.limit || plan.trialExpired || (plan.daysLeft != null && plan.daysLeft <= 7);
+    return '<span class="chip' + (warn ? ' warn' : '') + '">' + U.esc(APP.trialText()) + '</span>';
   };
 
   /* ------------------------------------------------------------- the paywall */
   APP.upgradeModal = function (reason) {
+    const planNow = APP.plan();
+    if (!reason) reason = APP.planBlockReason();
     const plan = APP.plan();
     const used = APP.tripCount();
     const serverMode = AUTH.mode === 'server';
     const payments = (AUTH.serverInfo && AUTH.serverInfo.features && AUTH.serverInfo.features.payments) || false;
 
     APP.openModal({
-      title: plan.tier === 'pro' ? 'Your plan' : 'Free plan limit reached',
+      title: plan.tier === 'pro' ? 'Your plan' : (plan.trialExpired ? 'Your free trial has ended' : 'Free plan limit reached'),
       size: 'wide',
       body:
         (reason ? '<div class="banner" style="margin-bottom:12px">' + APP.ico('info') + '<div>' + U.esc(reason) + '</div></div>' : '') +
         '<div class="plan-grid">' +
           '<div class="plan-card' + (plan.tier === 'free' ? ' current' : '') + '">' +
             '<h3>Free</h3><div class="plan-price">₹0</div>' +
-            '<ul class="plan-list"><li>' + APP.FREE_TRIP_LIMIT + ' itineraries</li><li>Every planning tool</li>' +
+            '<ul class="plan-list"><li>' + APP.FREE_TRIP_LIMIT + ' itineraries</li>' +
+            '<li>' + (plan.trialDays || APP.TRIAL_DAYS) + ' days to try everything</li><li>Every planning tool</li>' +
             '<li>Every export format</li><li>Backups and sharing</li></ul>' +
-            (plan.tier === 'free' ? '<span class="chip">Your plan · ' + used + ' of ' + APP.FREE_TRIP_LIMIT + ' used</span>' : '') +
+            (plan.tier === 'free' ? '<span class="chip' + (plan.trialExpired ? ' warn' : '') + '">' + U.esc(APP.trialText()) + '</span>' : '') +
           '</div>' +
           '<div class="plan-card pro' + (plan.tier === 'pro' ? ' current' : '') + '">' +
             '<h3>Pro</h3><div class="plan-price">₹499 <span class="muted small">once</span></div>' +
             '<ul class="plan-list"><li><strong>Unlimited</strong> itineraries</li><li>Every planning tool</li>' +
             '<li>Every export format</li><li>Backups and sharing</li><li>Assistant and voice</li></ul>' +
-            (plan.tier === 'pro' ? '<span class="chip ok">Active</span>' : '<button class="btn btn-primary btn-block" data-act="plan-buy">' + APP.ico('wallet') + ' Get Pro</button>') +
+            (plan.tier === 'pro' ? '<span class="chip ok">Active</span>'
+              : '<button class="btn btn-primary btn-block" data-act="plan-buy">' + APP.ico('wallet') + ' Get Pro' +
+                (serverMode && payments ? '' : '') + '</button>' +
+                '<p class="tiny muted" style="margin:6px 0 0;text-align:center">' +
+                (plan.trialExpired ? 'Your trips stay readable and exportable.' : 'Keep everything you have built.') + '</p>') +
           '</div>' +
         '</div>' +
         '<div class="card" style="margin-top:14px;background:var(--panel-2)">' +
@@ -13094,6 +13136,38 @@ body.readonly .card:has(.quick-add){display:none!important}
   };
 
   APP.actions['plan-open'] = function () { APP.upgradeModal(); };
+
+  /** Dashboard banner: only when the trial is ending or has ended. */
+  APP.trialBanner = function () {
+    const plan = APP.plan();
+    if (plan.tier === 'pro') return '';
+    if (!plan.trialExpired && (plan.daysLeft == null || plan.daysLeft > 7)) return '';
+    return '<div class="card reminder-card" style="margin-bottom:16px"><div class="row" style="gap:10px">' +
+      '<span class="ico" style="flex:none">' + APP.ico('star') + '</span>' +
+      '<div style="flex:1 1 240px"><strong>' +
+        (plan.trialExpired ? 'Your free trial has ended' : plan.daysLeft + ' day' + (plan.daysLeft === 1 ? '' : 's') + ' left in your trial') +
+      '</strong><p class="small muted" style="margin:4px 0 0">' +
+        (plan.trialExpired
+          ? 'Your trips are safe and still open, editable and exportable. Pro lets you add new ones.'
+          : 'After that you can still open and export your trips — Pro keeps you adding new ones.') +
+      '</p></div></div>' +
+      '<div class="row" style="gap:8px;margin-top:10px">' +
+        '<button class="btn btn-primary" data-act="plan-open">' + APP.ico('wallet') + ' See Pro</button>' +
+      '</div></div>';
+  };
+
+  const baseDash = APP.views.dashboard;
+  if (baseDash) {
+    APP.views.dashboard = function () {
+      let html = baseDash();
+      const banner = APP.trialBanner();
+      if (banner) {
+        const i = html.indexOf('<div class="grid g4"');
+        html = i >= 0 ? html.slice(0, i) + banner + html.slice(i) : banner + html;
+      }
+      return html;
+    };
+  }
 
   APP.actions['plan-redeem'] = async function () {
     const input = U.byId('plan-key');

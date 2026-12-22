@@ -306,7 +306,20 @@ On the server version the sign-in screen offers the providers you have configure
 
 Setup for each provider — consoles, scopes, redirect URIs, Apple's key file — is in [`docs/SOCIAL-LOGIN.md`](docs/SOCIAL-LOGIN.md).
 
-## Plans: 3 free itineraries, Pro for unlimited
+## Plans: 3 itineraries or 30 days free, then Pro
+
+A new account gets **both** a 3-itinerary allowance and a **30-day trial** — whichever ends first is the
+limit:
+
+- The chip in My Trips shows the state: *“2 of 3 trips · 18 days left”*, *“Free trial ended”*.
+- In the last week a banner appears on the dashboard; the paywall appears when someone tries to create a
+  trip after the trial ends or after the third trip.
+- **Everything already built stays usable**: opening, editing, exporting, backups and sharing keep working
+  after the trial. Only creating a *new* trip needs Pro.
+- The trial length is one setting: `TRIAL_DAYS` on the server (default 30, `0` = no time limit), or per
+  account from the Admin dashboard (`trialDays`, and `trialSince` to backdate for support cases).
+
+
 
 | | Free | Pro |
 |---|---|---|

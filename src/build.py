@@ -42,6 +42,16 @@ html = re.sub(r'(<span id="stamp-text">[^<]*v)[0-9][0-9.]*', r'\g<1>' + VERSION,
 if '/*__STYLES__*/' in html or '/*__APP__*/' in html:
     raise SystemExit('placeholder not replaced')
 
+# keep the service worker's cache name in step with the version
+SW_FILE = os.path.join(os.path.dirname(os.path.abspath(OUT)), 'sw.js')
+if os.path.exists(SW_FILE):
+    sw_text = open(SW_FILE, encoding='utf-8').read()
+    sw_text = re.sub(r"const CACHE_VERSION = '[^']*';", "const CACHE_VERSION = 'tib-v%s';" % VERSION, sw_text)
+    tmp_sw = SW_FILE + '.tmp'
+    with open(tmp_sw, 'w', encoding='utf-8') as f:
+        f.write(sw_text)
+    os.replace(tmp_sw, SW_FILE)
+
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 tmp = OUT + '.tmp'
 with open(tmp, 'w', encoding='utf-8') as f:

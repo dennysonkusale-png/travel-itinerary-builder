@@ -54,6 +54,7 @@ function loadConfig() {
     registrationCode: String(cfg.registrationCode || process.env.REGISTRATION_CODE || ''),
     rememberDays: Number(cfg.rememberDays || process.env.REMEMBER_DAYS || 365),
     freeTripLimit: Number(cfg.freeTripLimit || process.env.FREE_TRIP_LIMIT || 3),
+    trialDays: Number(cfg.trialDays != null ? cfg.trialDays : (process.env.TRIAL_DAYS || 30)),
     planPrice: Number(cfg.planPrice || process.env.PLAN_PRICE || 499),
     planCurrency: String(cfg.planCurrency || process.env.PLAN_CURRENCY || 'INR'),
     publicUrl: String(cfg.publicUrl || process.env.PUBLIC_URL || ''),
@@ -355,11 +356,23 @@ async function upsertOauthUser(provider, profile) {
 
 function planOf(u) {
   const p = u && u.plan ? u.plan : {};
+  const since = p.since || (u && u.createdAt) || null;
+  const days = p.trialDays != null ? Number(p.trialDays) : CONFIG.trialDays;
+  let trialEndsAt = null;
+  let daysLeft = null;
+  if (since && days > 0) {
+    trialEndsAt = new Date(new Date(since).getTime() + days * 86400000).toISOString();
+    daysLeft = Math.max(0, Math.ceil((new Date(trialEndsAt).getTime() - Date.now()) / 86400000));
+  }
   return {
     tier: p.tier === 'pro' ? 'pro' : 'free',
-    since: p.since || null,
+    since: since,
     source: p.source || null,
-    limit: p.tier === 'pro' ? null : CONFIG.freeTripLimit
+    limit: p.tier === 'pro' ? null : CONFIG.freeTripLimit,
+    trialDays: days,
+    trialEndsAt: trialEndsAt,
+    daysLeft: daysLeft,
+    trialExpired: p.tier === 'pro' ? false : (trialEndsAt ? Date.now() > new Date(trialEndsAt).getTime() : false)
   };
 }
 
@@ -396,7 +409,13 @@ async function tripCountFor(userId) {
 
 async function enforceTripLimit(user, existing) {
   if (existing) return;                       // editing never counts
-  if (planOf(user).tier === 'pro') return;
+  const plan = planOf(user);
+  if (plan.tier === 'pro') return;
+  if (plan.trialExpired) {
+    throw Object.assign(new Error(
+      'Your ' + plan.trialDays + '-day free trial has ended. Upgrade to Pro to keep adding trips — your existing trips stay available.'),
+      { status: 402, code: 'TRIAL_ENDED', trialEndsAt: plan.trialEndsAt });
+  }
   const count = await tripCountFor(user.id);
   if (count >= CONFIG.freeTripLimit) {
     throw Object.assign(new Error(
@@ -1109,9 +1128,13 @@ async function handleApi(req, res, url) {
         try {
           await enforceTripLimit(u, false);
         } catch (limitErr) {
+          // pass on the reason the check itself decided on (trial ended or trips used)
           return sendJSON(res, 402, {
-            error: limitErr.message, code: 'LIMIT_REACHED',
-            limit: CONFIG.freeTripLimit, plan: planOf(u)
+            error: limitErr.message,
+            code: limitErr.code || 'LIMIT_REACHED',
+            limit: CONFIG.freeTripLimit,
+            trialEndsAt: limitErr.trialEndsAt || null,
+            plan: planOf(u)
           });
         }
         trip.members = trip.members || [];
@@ -1143,6 +1166,7 @@ async function handleApi(req, res, url) {
   if (parts[0] === 'billing' && parts[1] === 'plans' && method === 'GET') {
     return sendJSON(res, 200, {
       freeTripLimit: CONFIG.freeTripLimit,
+      trialDays: CONFIG.trialDays,
       plans: [
         { id: 'free', name: 'Free', price: 0, currency: CONFIG.planCurrency, tripLimit: CONFIG.freeTripLimit },
         { id: 'pro', name: 'Pro', price: CONFIG.planPrice, currency: CONFIG.planCurrency, tripLimit: null }
@@ -1290,7 +1314,13 @@ async function handleApi(req, res, url) {
         if (!target) throw Object.assign(new Error('Account not found'), { status: 404 });
         if (body.role === 'admin' || body.role === 'member') target.role = body.role;
         if (body.plan === 'pro' || body.plan === 'free') {
-          target.plan = { tier: body.plan, since: nowISO(), source: 'admin' };
+          target.plan = { tier: body.plan, since: nowISO(), source: 'admin', trialDays: body.trialDays != null ? Number(body.trialDays) : undefined };
+        } else if (body.trialDays != null || body.trialSince) {
+          // adjust the trial without touching the plan tier (trialDays 0 = no time limit)
+          const base = Object.assign({ tier: 'free', since: nowISO() }, target.plan || {});
+          if (body.trialDays != null) base.trialDays = Number(body.trialDays);
+          if (body.trialSince) base.since = new Date(body.trialSince).toISOString();
+          target.plan = base;
         }
         if (body.disabled != null) target.disabled = !!body.disabled;
         if (body.password) {
