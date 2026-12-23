@@ -36,7 +36,8 @@
 
   function fire(el, e) {
     if (!el) return;
-    if (el.closest('.modal')) return;           // modal buttons bind themselves
+    // a modal may bind its own buttons; those are marked so they do not fire twice
+    if (el.closest('.modal') && el.dataset.own === '1') return;
     const name = el.dataset.act;
     const fn = APP.actions[name];
     if (!fn) { console.warn('No action:', name); return; }

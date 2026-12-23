@@ -176,23 +176,41 @@
     }
   };
 
-  APP.actions['plan-buy'] = async function () {
+  /** Load the provider's checkout script on demand (once). */
+  const checkoutScripts = {};
+  function loadCheckout(url) {
+    const src = url || 'https://checkout.razorpay.com/v1/checkout.js';
+    if (checkoutScripts[src]) return checkoutScripts[src];
+    checkoutScripts[src] = new Promise(function (resolve, reject) {
+      const el = document.createElement('script');
+      el.src = src;
+      el.async = true;
+      el.onload = function () { resolve(true); };
+      el.onerror = function () { reject(new Error('the payment window could not be loaded')); };
+      document.head.appendChild(el);
+    });
+    return checkoutScripts[src];
+  }
+
+  APP.actions['plan-buy'] = async function (btn) {
     if (AUTH.mode !== 'server') {
       return APP.toast('Buying needs the online version. Open the site hosted on your server, or ask the administrator for a key.', '', 7000);
     }
+    if (btn) { btn.disabled = true; btn.textContent = 'Opening…'; }
+    const restore = function () { if (btn) { btn.disabled = false; btn.innerHTML = APP.ico('wallet') + ' Get Pro'; } };
     try {
       const order = await APP.API.call('/api/billing/checkout', { method: 'POST' });
-      if (!window.Razorpay) {
-        return APP.toast('Could not load the payment window — check the connection and try again.', 'err', 6000);
-      }
+      await loadCheckout(order.checkoutUrl);
+      if (!window.Razorpay) throw new Error('the payment window did not start');
       const rzp = new window.Razorpay({
         key: order.keyId,
         amount: order.amount,
         currency: order.currency,
         name: 'Travel Itinerary Builder',
-        description: 'Pro — unlimited itineraries',
+        description: order.description || 'Pro — unlimited itineraries',
         order_id: order.orderId,
-        prefill: { name: (AUTH.user && AUTH.user.name) || '', email: (AUTH.user && AUTH.user.email) || '' },
+        prefill: order.prefill || { name: (AUTH.user && AUTH.user.name) || '', email: (AUTH.user && AUTH.user.email) || '' },
+        notes: { plan: 'pro' },
         handler: async function (response) {
           try {
             const res = await APP.API.call('/api/billing/payment', {
@@ -206,19 +224,32 @@
             AUTH.user = res.user;
             APP.renderUserChip && APP.renderUserChip();
             APP.renderView();
-            APP.toast('Payment received — Pro is active.', 'ok', 6000);
+            APP.toast('Payment received — Pro is active. Thank you!', 'ok', 7000);
           } catch (e) {
-            APP.toast('Payment went through but could not be confirmed: ' + e.message, 'err', 8000);
+            APP.toast('Payment went through but could not be confirmed here: ' + e.message +
+              '. It will be applied automatically once the provider tells the server.', 'err', 9000);
           }
         },
-        theme: { color: '#0f6fb8' }
+        modal: {
+          ondismiss: function () { restore(); }
+        },
+        theme: { color: (APP.prefs && APP.prefs.accent) || '#0f6fb8' }
+      });
+      rzp.on && rzp.on('payment.failed', function (resp) {
+        const why = (resp && resp.error && resp.error.description) || 'the payment did not go through';
+        APP.toast('Payment failed: ' + why, 'err', 8000);
+        restore();
       });
       rzp.open();
+      restore();
     } catch (e) {
-      if (/not set up|not configured/i.test(e.message)) {
+      restore();
+      if (/not set up|not configured|not configured/i.test(e.message)) {
         APP.toast(e.message, '', 7000);
+      } else if (/could not be loaded|did not start/i.test(e.message)) {
+        APP.toast('Could not open the payment window — check the connection and try again.', 'err', 7000);
       } else {
-        APP.toast(e.message, 'err', 6000);
+        APP.toast(e.message, 'err', 7000);
       }
     }
   };

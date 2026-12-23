@@ -62,7 +62,10 @@ function loadConfig() {
     payments: {
       provider: String((cfg.payments && cfg.payments.provider) || process.env.PAYMENTS_PROVIDER || ''),
       keyId: String((cfg.payments && cfg.payments.keyId) || process.env.PAYMENTS_KEY_ID || ''),
-      keySecret: String((cfg.payments && cfg.payments.keySecret) || process.env.PAYMENTS_KEY_SECRET || '')
+      keySecret: String((cfg.payments && cfg.payments.keySecret) || process.env.PAYMENTS_KEY_SECRET || ''),
+      webhookSecret: String((cfg.payments && cfg.payments.webhookSecret) || process.env.PAYMENTS_WEBHOOK_SECRET || ''),
+      apiBase: String((cfg.payments && cfg.payments.apiBase) || process.env.PAYMENTS_API_BASE || 'https://api.razorpay.com'),
+      checkoutUrl: String((cfg.payments && cfg.payments.checkoutUrl) || process.env.PAYMENTS_CHECKOUT_URL || 'https://checkout.razorpay.com/v1/checkout.js')
     },
     tokenDays: Number(cfg.tokenDays || process.env.TOKEN_DAYS || 7),
     maxBodyMB: Number(cfg.maxBodyMB || 40),
@@ -76,6 +79,7 @@ const TRIPS_DIR = path.join(DATA, 'trips');
 const OUTBOX = path.join(DATA, 'outbox');
 const SECRET_FILE = path.join(DATA, 'secret.key');
 const LICENCES_FILE = path.join(DATA, 'licences.json');
+const PAYMENTS_FILE = path.join(DATA, 'payments.json');
 
 /* ------------------------------------------------------------------ helpers */
 const nowISO = () => new Date().toISOString();
@@ -390,6 +394,22 @@ function publicUser(u) {
    Free accounts may keep CONFIG.freeTripLimit itineraries. Pro is unlimited and
    is granted three ways: an administrator, a licence key, or a purchase through
    the configured payment provider (optional). */
+async function readPayments() { return readJSON(PAYMENTS_FILE, []); }
+async function writePayments(list) { return writeJSONAtomic(PAYMENTS_FILE, list); }
+
+/** Mark an account as paid Pro. Returns the public user, or null if unknown. */
+async function grantProFromPayment(userId, reference, source) {
+  const fresh = await readUsers();
+  const idx = fresh.findIndex((x) => x.id === userId);
+  if (idx < 0) return null;
+  if (fresh[idx].plan && fresh[idx].plan.tier === 'pro' && fresh[idx].plan.reference === reference) {
+    return publicUser(fresh[idx]);          // already applied
+  }
+  fresh[idx].plan = { tier: 'pro', since: nowISO(), source: source || 'purchase', reference: reference };
+  await withLock(() => writeUsers(fresh));
+  return publicUser(fresh[idx]);
+}
+
 async function readLicences() { return readJSON(LICENCES_FILE, []); }
 async function writeLicences(list) { return writeJSONAtomic(LICENCES_FILE, list); }
 
@@ -1163,6 +1183,42 @@ async function handleApi(req, res, url) {
   }
 
   /* billing ------------------------------------------------------------- */
+  if (parts[0] === 'billing' && parts[1] === 'webhook' && method === 'POST') {
+    const secret = CONFIG.payments.webhookSecret;
+    if (!secret) return sendJSON(res, 501, { error: 'No webhook secret is configured.' });
+    // the signature covers the raw body, so read it unparsed
+    const raw = await new Promise((resolve, reject) => {
+      let body = '';
+      req.on('data', (d) => { body += d; if (body.length > 2e5) req.destroy(); });
+      req.on('end', () => resolve(body));
+      req.on('error', reject);
+    });
+    const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');
+    if (!safeEqual(expected, String(req.headers['x-razorpay-signature'] || ''))) {
+      return sendJSON(res, 400, { error: 'Bad signature' });
+    }
+    let event;
+    try { event = JSON.parse(raw); } catch (e) { return sendJSON(res, 400, { error: 'Bad payload' }); }
+    const type = event && event.event;
+    const payment = event && event.payload && event.payload.payment && event.payload.payment.entity;
+    if (!payment) return sendJSON(res, 200, { ok: true, ignored: type });
+    if (type !== 'payment.captured' && type !== 'order.paid') {
+      return sendJSON(res, 200, { ok: true, ignored: type });
+    }
+    const userId = (payment.notes && payment.notes.userId) || '';
+    if (!userId) return sendJSON(res, 200, { ok: true, ignored: 'no user on the payment' });
+    const user = await grantProFromPayment(userId, payment.id, 'purchase');
+    if (user) {
+      const payments = await readPayments();
+      if (!payments.some((x) => x.paymentId === payment.id)) {
+        payments.push({ paymentId: payment.id, orderId: payment.order_id || '', userId: userId, email: user.email, at: nowISO(), amount: (payment.amount || 0) / 100, via: 'webhook' });
+        await withLock(() => writePayments(payments));
+      }
+      log('plan purchased (webhook)', user.email, payment.id);
+    }
+    return sendJSON(res, 200, { ok: true });
+  }
+
   if (parts[0] === 'billing' && parts[1] === 'plans' && method === 'GET') {
     return sendJSON(res, 200, {
       freeTripLimit: CONFIG.freeTripLimit,
@@ -1173,7 +1229,9 @@ async function handleApi(req, res, url) {
       ],
       payments: {
         provider: CONFIG.payments.provider || null,
-        configured: !!(CONFIG.payments.provider && CONFIG.payments.keyId && CONFIG.payments.keySecret)
+        configured: !!(CONFIG.payments.provider && CONFIG.payments.keyId && CONFIG.payments.keySecret),
+        checkoutUrl: CONFIG.payments.checkoutUrl,
+        webhook: !!CONFIG.payments.webhookSecret
       }
     });
   }
@@ -1216,8 +1274,11 @@ async function handleApi(req, res, url) {
           receipt: 'tib_' + String(u.id).slice(-8) + '_' + Date.now(),
           notes: { userId: u.id, email: u.email, plan: 'pro' }
         });
-        const orderReq = https.request({
-          hostname: 'api.razorpay.com', path: '/v1/orders', method: 'POST',
+        const apiUrl = new URL((CONFIG.payments.apiBase || 'https://api.razorpay.com') + '/v1/orders');
+        const apiClient = apiUrl.protocol === 'http:' ? http : https;
+        const orderReq = apiClient.request({
+          hostname: apiUrl.hostname, port: apiUrl.port || (apiUrl.protocol === 'http:' ? 80 : 443),
+          path: apiUrl.pathname, method: 'POST',
           headers: {
             Authorization: 'Basic ' + auth,
             'Content-Type': 'application/json',
@@ -1242,7 +1303,10 @@ async function handleApi(req, res, url) {
       });
       return sendJSON(res, 200, {
         provider: 'razorpay', orderId: order.id, keyId: CONFIG.payments.keyId,
-        amount: order.amount, currency: order.currency, plan: 'pro'
+        amount: order.amount, currency: order.currency, plan: 'pro',
+        checkoutUrl: CONFIG.payments.checkoutUrl,
+        description: 'Pro — unlimited itineraries',
+        prefill: { name: u.name || '', email: u.email || '' }
       });
     } catch (e) {
       return sendJSON(res, 502, { error: 'Could not start the payment: ' + e.message });
@@ -1259,13 +1323,22 @@ async function handleApi(req, res, url) {
     if (!safeEqual(expected, String(body.signature || ''))) {
       return sendJSON(res, 400, { error: 'That payment could not be verified.' });
     }
-    const fresh = await readUsers();
-    const idx = fresh.findIndex((x) => x.id === u.id);
-    if (idx < 0) return sendJSON(res, 404, { error: 'Account not found.' });
-    fresh[idx].plan = { tier: 'pro', since: nowISO(), source: 'purchase', reference: body.paymentId };
-    await withLock(() => writeUsers(fresh));
-    log('plan purchased', u.email, body.paymentId);
-    return sendJSON(res, 200, { user: publicUser(fresh[idx]), plan: planOf(fresh[idx]) });
+    const paymentId = String(body.paymentId || '');
+    if (!paymentId) return sendJSON(res, 400, { error: 'That payment could not be verified.' });
+    // a payment id unlocks one account once
+    const payments = await readPayments();
+    const used = payments.find((x) => x.paymentId === paymentId);
+    if (used && used.userId !== u.id) {
+      return sendJSON(res, 409, { error: 'That payment has already been used.' });
+    }
+    const user = await grantProFromPayment(u.id, paymentId, 'purchase');
+    if (!user) return sendJSON(res, 404, { error: 'Account not found.' });
+    if (!used) {
+      payments.push({ paymentId: paymentId, orderId: String(body.orderId || ''), userId: u.id, email: u.email, at: nowISO(), amount: Number(body.amount || CONFIG.planPrice) });
+      await withLock(() => writePayments(payments));
+    }
+    log('plan purchased', u.email, paymentId);
+    return sendJSON(res, 200, { user: user, plan: planOf({ plan: user.plan, createdAt: user.createdAt }) });
   }
 
   if (parts[0] === 'admin' && parts[1] === 'licence' && method === 'POST') {

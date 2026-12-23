@@ -249,6 +249,7 @@
       footer: '<button class="btn" data-close type="button">Close</button>',
       onMount: function (modal, close) {
         modal.querySelectorAll('[data-act]').forEach(function (b) {
+          b.dataset.own = '1';                  // this modal closes itself first
           b.addEventListener('click', function () {
             close();
             setTimeout(function () { APP.actions[b.dataset.act](b, null); }, 30);

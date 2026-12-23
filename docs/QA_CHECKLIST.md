@@ -294,6 +294,18 @@
 | 191 | Server: 402 `TRIAL_ENDED`, editing allowed, Pro removes it | Pass |
 | 192 | Admin can change or backdate the trial | Pass |
 
+### Payments (v3.22.0)
+| # | Check | Result |
+|---|---|---|
+| 193 | The paywall's Get Pro loads the provider checkout and opens it | Pass |
+| 194 | A completed payment upgrades the account and says so | Pass |
+| 195 | The server records the payment and the account is Pro afterwards | Pass |
+| 196 | A used payment id cannot unlock a second account (409) | Pass |
+| 197 | A signed webhook upgrades the account without the browser | Pass |
+| 198 | An unsigned webhook is refused (400) | Pass |
+| 199 | Buttons inside dialogs now dispatch (share Add, paywall, plan keys) | Pass |
+| 200 | A dialog that binds its own buttons still fires exactly once | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

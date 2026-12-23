@@ -306,6 +306,14 @@ On the server version the sign-in screen offers the providers you have configure
 
 Setup for each provider — consoles, scopes, redirect URIs, Apple's key file — is in [`docs/SOCIAL-LOGIN.md`](docs/SOCIAL-LOGIN.md).
 
+## Taking money for Pro
+
+The paywall's **Get Pro** button opens Razorpay Checkout and the server verifies the payment before the
+account is upgraded — signature checked with your key secret, each payment id usable once, and a webhook so
+a payment still lands if the browser closes. Set `payments.keyId`, `keySecret` and `webhookSecret` on the
+server and it turns on; without them the button says payment is not configured. Full steps, test cards and
+the live checklist: [`docs/PAYMENTS.md`](docs/PAYMENTS.md).
+
 ## Plans: 3 itineraries or 30 days free, then Pro
 
 A new account gets **both** a 3-itinerary allowance and a **30-day trial** — whichever ends first is the
