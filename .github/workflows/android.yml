@@ -61,34 +61,48 @@ jobs:
           fi
 
       - name: Verify the signing key
+        id: keycheck
         if: steps.keystore.outputs.signed == 'yes'
         env:
           TIB_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           TIB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           TIB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          TIB_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ALIAS="${TIB_KEY_ALIAS:-tib-release}"
           if [ ! -s "$TIB_KEYSTORE_PATH" ]; then
-            echo "::error::The ANDROID_KEYSTORE_BASE64 secret did not decode to a file. Paste the whole base64 line from keystore.b64."
+            echo "::error::ANDROID_KEYSTORE_BASE64 did not decode to a file. Paste the whole base64 line from keystore.b64 (no quotes, no spaces)."
             exit 1
           fi
+          # 1. can the keystore be opened at all? (password + file integrity)
           if ! keytool -list -keystore "$TIB_KEYSTORE_PATH" -storetype PKCS12 \
-                -storepass "$TIB_KEYSTORE_PASSWORD" -alias "$ALIAS" > /dev/null 2>&1; then
-            echo "::error::The keystore could not be opened with alias '$ALIAS'. Either ANDROID_KEYSTORE_PASSWORD does not match the keystore, the alias is wrong (it is tib-release), or the base64 value is incomplete."
+                -storepass "$TIB_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/keys.txt" 2>"$RUNNER_TEMP/keys.err"; then
+            echo "::error::The keystore could not be opened with ANDROID_KEYSTORE_PASSWORD — the password is wrong or the base64 value is incomplete."
+            sed -e 's/[^ ]*password[^ ]*/…/gi' "$RUNNER_TEMP/keys.err" | head -3
             exit 1
           fi
-          if [ -n "$TIB_KEY_PASSWORD" ] && [ "$TIB_KEY_PASSWORD" != "$TIB_KEYSTORE_PASSWORD" ]; then
-            echo "::warning::ANDROID_KEY_PASSWORD differs from ANDROID_KEYSTORE_PASSWORD. For a PKCS12 keystore they must be identical, so the store password will be used."
+          # 2. is the requested alias there? if not, use the one the keystore actually has
+          ALIASES=$(grep -oE '^[^,]+,' "$RUNNER_TEMP/keys.txt" | sed 's/,$//' | tr -d ' ' | grep -v '^Keystore' || true)
+          echo "Aliases in the keystore: ${ALIASES:-none found}"
+          WANT="${TIB_KEY_ALIAS:-tib-release}"
+          if echo "$ALIASES" | grep -qx "$WANT"; then
+            echo "alias=$WANT" >> "$GITHUB_OUTPUT"
+            echo "Signing key verified for alias $WANT"
+          else
+            FIRST=$(echo "$ALIASES" | head -n1)
+            if [ -n "$FIRST" ]; then
+              echo "::warning::ANDROID_KEY_ALIAS is '$WANT' but the keystore has '$FIRST' — using '$FIRST'. Set ANDROID_KEY_ALIAS to '$FIRST' to silence this."
+              echo "alias=$FIRST" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error::The keystore has no key entries — the file is not a valid signing keystore."
+              exit 1
+            fi
           fi
-          echo "Signing key verified for alias $ALIAS"
 
       - name: Build the APK
         working-directory: android
         env:
           TIB_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           TIB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          TIB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TIB_KEY_ALIAS: ${{ steps.keycheck.outputs.alias || secrets.ANDROID_KEY_ALIAS }}
           TIB_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ "${{ steps.keystore.outputs.signed }}" = "yes" ]; then
