@@ -23,11 +23,15 @@ android {
         release {
             def ksPath = System.getenv('TIB_KEYSTORE_PATH')
             if (ksPath) {
+                def storePass = System.getenv('TIB_KEYSTORE_PASSWORD') ?: ''
+                def keyPass = System.getenv('TIB_KEY_PASSWORD') ?: ''
+                def alias = System.getenv('TIB_KEY_ALIAS') ?: ''
                 storeFile file(ksPath)
                 storeType 'PKCS12'
-                storePassword System.getenv('TIB_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('TIB_KEY_ALIAS') ?: 'tib-release'
-                keyPassword System.getenv('TIB_KEY_PASSWORD') ?: System.getenv('TIB_KEYSTORE_PASSWORD')
+                storePassword storePass
+                keyAlias alias ?: 'tib-release'
+                // a PKCS12 keystore uses one password for the store and the key
+                keyPassword keyPass ?: storePass
             }
         }
     }

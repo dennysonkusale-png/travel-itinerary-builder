@@ -60,6 +60,29 @@ jobs:
             echo "::warning::No ANDROID_KEYSTORE_BASE64 secret — the APK will be debug-signed and will not install over an existing app."
           fi
 
+      - name: Verify the signing key
+        if: steps.keystore.outputs.signed == 'yes'
+        env:
+          TIB_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          TIB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TIB_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TIB_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ALIAS="${TIB_KEY_ALIAS:-tib-release}"
+          if [ ! -s "$TIB_KEYSTORE_PATH" ]; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret did not decode to a file. Paste the whole base64 line from keystore.b64."
+            exit 1
+          fi
+          if ! keytool -list -keystore "$TIB_KEYSTORE_PATH" -storetype PKCS12 \
+                -storepass "$TIB_KEYSTORE_PASSWORD" -alias "$ALIAS" > /dev/null 2>&1; then
+            echo "::error::The keystore could not be opened with alias '$ALIAS'. Either ANDROID_KEYSTORE_PASSWORD does not match the keystore, the alias is wrong (it is tib-release), or the base64 value is incomplete."
+            exit 1
+          fi
+          if [ -n "$TIB_KEY_PASSWORD" ] && [ "$TIB_KEY_PASSWORD" != "$TIB_KEYSTORE_PASSWORD" ]; then
+            echo "::warning::ANDROID_KEY_PASSWORD differs from ANDROID_KEYSTORE_PASSWORD. For a PKCS12 keystore they must be identical, so the store password will be used."
+          fi
+          echo "Signing key verified for alias $ALIAS"
+
       - name: Build the APK
         working-directory: android
         env:
