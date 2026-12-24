@@ -864,6 +864,22 @@ body.readonly .card:has(.quick-add){display:none!important}
 .mk-pin{width:22px;height:22px;border-radius:50% 50% 50% 0;background:#c0392b;border:2px solid #fff;
   transform:rotate(-45deg);box-shadow:0 2px 6px rgba(0,0,0,.3)}
 
+/* who is signed in, at the bottom of the left panel */
+.sidebar-account{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;
+  border-top:1px solid rgba(255,255,255,.08)}
+.sidebar-account:empty{display:none}
+.side-user{display:flex;align-items:center;gap:9px;width:100%;padding:7px 8px;border:0;border-radius:10px;
+  background:rgba(255,255,255,.05);color:inherit;cursor:pointer;text-align:left;font:inherit}
+.side-user:hover{background:rgba(255,255,255,.11)}
+.side-user .avatar{width:30px;height:30px;font-size:.72rem;flex:none}
+.side-user-text{display:flex;flex-direction:column;min-width:0;gap:1px}
+.side-user-text strong{font-size:.8rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-user-text .tiny{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.7}
+.side-signout{justify-content:center;gap:6px;font-size:.8rem;border:1px solid rgba(255,255,255,.18);
+  background:transparent;color:#fff}
+.side-signout:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.35)}
+.side-signout svg{width:14px;height:14px}
+
 </style>
 </head>
 <body>
@@ -885,6 +901,7 @@ body.readonly .card:has(.quick-add){display:none!important}
     <div class="sidebar-foot">
       <button class="btn btn-ghost btn-block" id="btn-demo" type="button">Load sample trip</button>
       <span class="tiny muted">Data stays in this browser</span>
+      <div class="sidebar-account" id="sidebar-account"></div>
       <div class="sidebar-credit" id="sidebar-credit"></div>
     </div>
   </aside>
@@ -913,7 +930,7 @@ body.readonly .card:has(.quick-add){display:none!important}
     <main class="view" id="view" tabindex="-1" role="main"></main>
 
     <footer class="buildstamp">
-      <span id="stamp-text">Travel Itinerary Builder v3.22.0</span>
+      <span id="stamp-text">Travel Itinerary Builder v3.23.0</span>
       <span class="dot">•</span>
       <span>Works offline · Data stored locally in this browser</span>
       <span class="dot" id="credit-dot">•</span>
@@ -941,8 +958,8 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
 
   const APP = (window.APP = window.APP || {});
-  APP.version = '3.22.0';
-  APP.built = '23 Dec 2026';
+  APP.version = '3.23.0';
+  APP.built = '24 Dec 2026';
   APP.trips = [];          // replaced by the stored trips once the data layer opens
   APP.itinDay = null;
 
@@ -2429,8 +2446,8 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.22.0';
-  APP.built = '23 Dec 2026';
+  APP.version = '3.23.0';
+  APP.built = '24 Dec 2026';
   APP.SCHEMA = 2;
   APP.schemaVersion = 2;
 
@@ -3118,8 +3135,8 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.22.0';
-  APP.built = '23 Dec 2026';
+  APP.version = '3.23.0';
+  APP.built = '24 Dec 2026';
   APP.SCHEMA = 2;
 
   const SESSION_KEY = 'tib.session.v3';
@@ -15055,6 +15072,61 @@ body.readonly .card:has(.quick-add){display:none!important}
     window.print();
   };
   APP.actions['manual-start'] = function () { APP.tripForm ? APP.tripForm(null) : APP.setRoute('trips'); };
+})();
+
+
+/* ---------- sidebarAccount.js ---------- */
+/* =====================================================================
+   Who is signed in, and a way out — at the bottom of the left panel
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U, AUTH = APP.AUTH;
+  APP.actions = APP.actions || {};
+
+  APP.renderSidebarAccount = function () {
+    const box = U.byId('sidebar-account');
+    if (!box) return;
+    const u = AUTH.user;
+    if (!u) { box.innerHTML = ''; return; }
+    const initials = (u.name || '?').split(/\s+/).map(function (p) { return p.charAt(0); }).join('').slice(0, 2).toUpperCase();
+    box.innerHTML =
+      '<button class="side-user" data-act="user-menu" title="Account menu">' +
+        '<span class="avatar">' + U.esc(initials) + '</span>' +
+        '<span class="side-user-text"><strong>' + U.esc(u.name || 'Signed in') + '</strong>' +
+          '<span class="tiny muted">' + U.esc(u.email || '') + '</span></span>' +
+      '</button>' +
+      '<button class="btn btn-block side-signout" data-act="account-signout" title="Sign out of this account">' +
+        APP.ico('left') + ' Sign out</button>';
+  };
+
+  // keep it in step with the session
+  const baseStart = APP.startSession;
+  if (baseStart) {
+    APP.startSession = function (user, token) {
+      return Promise.resolve(baseStart(user, token)).then(function (r) {
+        APP.renderSidebarAccount();
+        return r;
+      });
+    };
+  }
+  const baseSignOut = APP.signOut;
+  if (baseSignOut) {
+    APP.signOut = function () {
+      const r = baseSignOut.apply(this, arguments);
+      setTimeout(function () { APP.renderSidebarAccount(); }, 60);
+      return r;
+    };
+  }
+
+  const baseBoot = APP.boot;
+  if (baseBoot) {
+    APP.boot = function () {
+      const p = baseBoot.apply(this, arguments);
+      setTimeout(function () { APP.renderSidebarAccount(); }, 300);
+      return p;
+    };
+  }
 })();
 
 

@@ -15,7 +15,7 @@ css = read('styles.css')
 js_files = ['core.js', 'core2.js', 'places.js', 'core3.js', 'trips.js', 'itinerary.js', 'planners.js', 'planners2.js',
             'photos.js', 'extras.js', 'io.js', 'ooxml.js', 'io2.js', 'ioview.js', 'photoBackup.js', 'settings2.js',
             'maps.js', 'extras3.js', 'collab.js', 'plan.js', 'assistant.js', 'credit.js',
-            'authview.js', 'sync.js', 'adminview.js', 'manualview.js', 'main.js']
+            'authview.js', 'sync.js', 'adminview.js', 'manualview.js', 'sidebarAccount.js', 'main.js']
 # One version for everything: the app, the footer, the service worker and the APK.
 _here = os.path.dirname(os.path.abspath(__file__))
 VERSION_FILE = ''

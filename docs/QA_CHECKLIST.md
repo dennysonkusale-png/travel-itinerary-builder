@@ -306,6 +306,14 @@
 | 199 | Buttons inside dialogs now dispatch (share Add, paywall, plan keys) | Pass |
 | 200 | A dialog that binds its own buttons still fires exactly once | Pass |
 
+### Sidebar sign-out (v3.23.0)
+| # | Check | Result |
+|---|---|---|
+| 201 | No sign-out button while signed out | Pass |
+| 202 | The button appears at the bottom of the left panel, under the name and email | Pass |
+| 203 | It asks for confirmation, then signs out and disappears | Pass |
+| 204 | Signing back in brings it back; the name opens the account menu | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.
