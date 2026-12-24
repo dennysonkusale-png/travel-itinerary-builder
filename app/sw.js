@@ -1,7 +1,7 @@
 /* Travel Itinerary Builder — service worker
    Caches the app shell so the planner opens offline.
    Bump CACHE_VERSION with every release. */
-const CACHE_VERSION = 'tib-v3.23.0';   // replaced at build time from VERSION
+const CACHE_VERSION = 'tib-v3.24.0';   // replaced at build time from VERSION
 const CACHE_PREFIX = 'tib-';            // only ever touch caches with this prefix
 const SHELL = [
   './',

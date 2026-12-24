@@ -85,7 +85,14 @@
   };
   U.attr = function (s) { return U.esc(s); };
   U.clamp = function (n, a, b) { return Math.min(b, Math.max(a, n)); };
-  U.num = function (v) { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+  U.num = function (v) {
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    // tolerates "₹5,844.95", "Rs. 300", "1 200", "300/-" and plain numbers
+    let str = String(v == null ? '' : v).trim().replace(/^[^\d-]+/, '');
+    str = str.replace(/[^\d.-]/g, '');
+    const n = parseFloat(str);
+    return isFinite(n) ? n : 0;
+  };
   U.todayISO = function () {
     const d = new Date();
     return U.iso(d);

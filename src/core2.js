@@ -261,6 +261,17 @@
   function arr(v) { return Array.isArray(v) ? v : []; }
   function num(v, d) { const n = parseFloat(v); return isFinite(n) ? n : (d || 0); }
 
+  /** Amount from whichever key an older file or another app used for it. */
+  function costOf(obj, keys) {
+    for (let i = 0; i < keys.length; i++) {
+      const v = obj[keys[i]];
+      if (v === '' || v == null) continue;
+      const n = U.num(v);
+      if (n || String(v).replace(/[^0-9]/g, '') !== '') return n;
+    }
+    return '';
+  }
+
   APP.migrateTrip = function (raw) {
     if (!raw || typeof raw !== 'object') return null;
     const t = raw;
@@ -311,8 +322,8 @@
           mapLink: str(a.mapLink), website: str(a.website), timezone: str(a.timezone),
           startDate: a.startDate || day.date, startTime: str(a.startTime),
           endDate: a.endDate || a.startDate || day.date, endTime: str(a.endTime),
-          estCost: a.estCost === '' || a.estCost == null ? '' : num(a.estCost),
-          actCost: a.actCost === '' || a.actCost == null ? '' : num(a.actCost),
+          estCost: costOf(a, ['estCost', 'estimatedCost', 'estimate', 'cost', 'amount', 'price', 'total']),
+          actCost: costOf(a, ['actCost', 'actualCost', 'actual', 'spent', 'paidAmount', 'paid']),
           currency: APP.CURRENCY_INFO[a.currency] ? a.currency : t.currency,
           paymentStatus: str(a.paymentStatus, 'Unpaid'),
           priority: str(a.priority, 'Medium'),

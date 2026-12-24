@@ -930,7 +930,7 @@ body.readonly .card:has(.quick-add){display:none!important}
     <main class="view" id="view" tabindex="-1" role="main"></main>
 
     <footer class="buildstamp">
-      <span id="stamp-text">Travel Itinerary Builder v3.23.0</span>
+      <span id="stamp-text">Travel Itinerary Builder v3.24.0</span>
       <span class="dot">•</span>
       <span>Works offline · Data stored locally in this browser</span>
       <span class="dot" id="credit-dot">•</span>
@@ -958,7 +958,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
 
   const APP = (window.APP = window.APP || {});
-  APP.version = '3.23.0';
+  APP.version = '3.24.0';
   APP.built = '24 Dec 2026';
   APP.trips = [];          // replaced by the stored trips once the data layer opens
   APP.itinDay = null;
@@ -1037,7 +1037,14 @@ body.readonly .card:has(.quick-add){display:none!important}
   };
   U.attr = function (s) { return U.esc(s); };
   U.clamp = function (n, a, b) { return Math.min(b, Math.max(a, n)); };
-  U.num = function (v) { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+  U.num = function (v) {
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    // tolerates "₹5,844.95", "Rs. 300", "1 200", "300/-" and plain numbers
+    let str = String(v == null ? '' : v).trim().replace(/^[^\d-]+/, '');
+    str = str.replace(/[^\d.-]/g, '');
+    const n = parseFloat(str);
+    return isFinite(n) ? n : 0;
+  };
   U.todayISO = function () {
     const d = new Date();
     return U.iso(d);
@@ -2446,7 +2453,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.23.0';
+  APP.version = '3.24.0';
   APP.built = '24 Dec 2026';
   APP.SCHEMA = 2;
   APP.schemaVersion = 2;
@@ -2701,6 +2708,17 @@ body.readonly .card:has(.quick-add){display:none!important}
   function arr(v) { return Array.isArray(v) ? v : []; }
   function num(v, d) { const n = parseFloat(v); return isFinite(n) ? n : (d || 0); }
 
+  /** Amount from whichever key an older file or another app used for it. */
+  function costOf(obj, keys) {
+    for (let i = 0; i < keys.length; i++) {
+      const v = obj[keys[i]];
+      if (v === '' || v == null) continue;
+      const n = U.num(v);
+      if (n || String(v).replace(/[^0-9]/g, '') !== '') return n;
+    }
+    return '';
+  }
+
   APP.migrateTrip = function (raw) {
     if (!raw || typeof raw !== 'object') return null;
     const t = raw;
@@ -2751,8 +2769,8 @@ body.readonly .card:has(.quick-add){display:none!important}
           mapLink: str(a.mapLink), website: str(a.website), timezone: str(a.timezone),
           startDate: a.startDate || day.date, startTime: str(a.startTime),
           endDate: a.endDate || a.startDate || day.date, endTime: str(a.endTime),
-          estCost: a.estCost === '' || a.estCost == null ? '' : num(a.estCost),
-          actCost: a.actCost === '' || a.actCost == null ? '' : num(a.actCost),
+          estCost: costOf(a, ['estCost', 'estimatedCost', 'estimate', 'cost', 'amount', 'price', 'total']),
+          actCost: costOf(a, ['actCost', 'actualCost', 'actual', 'spent', 'paidAmount', 'paid']),
           currency: APP.CURRENCY_INFO[a.currency] ? a.currency : t.currency,
           paymentStatus: str(a.paymentStatus, 'Unpaid'),
           priority: str(a.priority, 'Medium'),
@@ -3135,7 +3153,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.23.0';
+  APP.version = '3.24.0';
   APP.built = '24 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -6369,6 +6387,22 @@ body.readonly .card:has(.quick-add){display:none!important}
         : '<p class="small muted">No expenses recorded yet.</p>') +
       '</div></div></div>';
 
+    // activities marked as paid that carry no amount — the usual cause of a total that looks too low
+    const paidNoCost = APP.allActivities(t).filter(function (a) {
+      return /paid/i.test(a.paymentStatus || '') && !U.num(a.actCost) && !U.num(a.estCost);
+    });
+    if (paidNoCost.length) {
+      html += '<div class="card reminder-card" style="margin-bottom:16px"><div class="row" style="gap:10px">' +
+        '<span class="ico" style="flex:none">' + APP.ico('alert') + '</span>' +
+        '<div style="flex:1 1 240px"><strong>' + paidNoCost.length + ' activity' + (paidNoCost.length === 1 ? ' is' : 's are') + ' marked Paid with no amount</strong>' +
+        '<p class="small muted" style="margin:4px 0 0">They count for nothing in the total until an amount is entered. ' +
+        paidNoCost.slice(0, 3).map(function (a) { return U.esc(a.title || 'Untitled'); }).join(' · ') +
+        (paidNoCost.length > 3 ? ' …' : '') + '</p></div></div>' +
+        '<div class="row" style="gap:8px;margin-top:10px">' +
+          '<button class="btn btn-sm btn-primary" data-act="fix-paid-cost" data-id="' + U.attr(paidNoCost[0].id) + '">Open the first one</button>' +
+        '</div></div>';
+    }
+
     // where the money actually came from
     const bd = APP.spentBreakdown(t);
     const rowsBd = [
@@ -6541,6 +6575,20 @@ body.readonly .card:has(.quick-add){display:none!important}
     });
   };
   APP.actions['new-expense'] = function () { APP.expenseForm(null); };
+  APP.actions['fix-paid-cost'] = function (el) {
+    const t = APP.activeTrip();
+    if (!t) return;
+    const id = el && el.dataset.id;
+    for (const d of (t.days || [])) {
+      const a = (d.activities || []).find(function (x) { return x.id === id; });
+      if (a) {
+        APP.itinDay = d.id;
+        APP.setRoute('itinerary');
+        setTimeout(function () { APP.activityForm(d.id, a.id); }, 350);
+        return;
+      }
+    }
+  };
   APP.actions['add-expense-today'] = function (el) {
     APP.expenseForm(null, { date: (el && el.dataset.date) || U.todayISO() });
   };

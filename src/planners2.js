@@ -745,6 +745,22 @@
         : '<p class="small muted">No expenses recorded yet.</p>') +
       '</div></div></div>';
 
+    // activities marked as paid that carry no amount — the usual cause of a total that looks too low
+    const paidNoCost = APP.allActivities(t).filter(function (a) {
+      return /paid/i.test(a.paymentStatus || '') && !U.num(a.actCost) && !U.num(a.estCost);
+    });
+    if (paidNoCost.length) {
+      html += '<div class="card reminder-card" style="margin-bottom:16px"><div class="row" style="gap:10px">' +
+        '<span class="ico" style="flex:none">' + APP.ico('alert') + '</span>' +
+        '<div style="flex:1 1 240px"><strong>' + paidNoCost.length + ' activity' + (paidNoCost.length === 1 ? ' is' : 's are') + ' marked Paid with no amount</strong>' +
+        '<p class="small muted" style="margin:4px 0 0">They count for nothing in the total until an amount is entered. ' +
+        paidNoCost.slice(0, 3).map(function (a) { return U.esc(a.title || 'Untitled'); }).join(' · ') +
+        (paidNoCost.length > 3 ? ' …' : '') + '</p></div></div>' +
+        '<div class="row" style="gap:8px;margin-top:10px">' +
+          '<button class="btn btn-sm btn-primary" data-act="fix-paid-cost" data-id="' + U.attr(paidNoCost[0].id) + '">Open the first one</button>' +
+        '</div></div>';
+    }
+
     // where the money actually came from
     const bd = APP.spentBreakdown(t);
     const rowsBd = [
@@ -917,6 +933,20 @@
     });
   };
   APP.actions['new-expense'] = function () { APP.expenseForm(null); };
+  APP.actions['fix-paid-cost'] = function (el) {
+    const t = APP.activeTrip();
+    if (!t) return;
+    const id = el && el.dataset.id;
+    for (const d of (t.days || [])) {
+      const a = (d.activities || []).find(function (x) { return x.id === id; });
+      if (a) {
+        APP.itinDay = d.id;
+        APP.setRoute('itinerary');
+        setTimeout(function () { APP.activityForm(d.id, a.id); }, 350);
+        return;
+      }
+    }
+  };
   APP.actions['add-expense-today'] = function (el) {
     APP.expenseForm(null, { date: (el && el.dataset.date) || U.todayISO() });
   };

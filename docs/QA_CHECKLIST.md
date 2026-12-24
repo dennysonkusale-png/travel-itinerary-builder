@@ -314,6 +314,15 @@
 | 203 | It asks for confirmation, then signs out and disappears | Pass |
 | 204 | Signing back in brings it back; the name opens the account menu | Pass |
 
+### Amounts after a restore (v3.24.0)
+| # | Check | Result |
+|---|---|---|
+| 205 | A backup round trip keeps every activity cost (ZIP, IndexedDB) | Pass |
+| 206 | The same on the JSON import path | Pass |
+| 207 | Formatted amounts ("₹5,844.95", "Rs. 50") are read as numbers | Pass |
+| 208 | Older field names (cost, amount, actualCost) are picked up on restore | Pass |
+| 209 | Budget warns about activities marked Paid with no amount, and opens one | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.
