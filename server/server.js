@@ -65,7 +65,9 @@ function loadConfig() {
       keySecret: String((cfg.payments && cfg.payments.keySecret) || process.env.PAYMENTS_KEY_SECRET || ''),
       webhookSecret: String((cfg.payments && cfg.payments.webhookSecret) || process.env.PAYMENTS_WEBHOOK_SECRET || ''),
       apiBase: String((cfg.payments && cfg.payments.apiBase) || process.env.PAYMENTS_API_BASE || 'https://api.razorpay.com'),
-      checkoutUrl: String((cfg.payments && cfg.payments.checkoutUrl) || process.env.PAYMENTS_CHECKOUT_URL || 'https://checkout.razorpay.com/v1/checkout.js')
+      checkoutUrl: String((cfg.payments && cfg.payments.checkoutUrl) || process.env.PAYMENTS_CHECKOUT_URL || 'https://checkout.razorpay.com/v1/checkout.js'),
+      upiId: String((cfg.payments && cfg.payments.upiId) || process.env.PAYMENTS_UPI_ID || ''),
+      upiName: String((cfg.payments && cfg.payments.upiName) || process.env.PAYMENTS_UPI_NAME || 'Travel Itinerary Builder')
     },
     tokenDays: Number(cfg.tokenDays || process.env.TOKEN_DAYS || 7),
     maxBodyMB: Number(cfg.maxBodyMB || 40),
@@ -80,6 +82,7 @@ const OUTBOX = path.join(DATA, 'outbox');
 const SECRET_FILE = path.join(DATA, 'secret.key');
 const LICENCES_FILE = path.join(DATA, 'licences.json');
 const PAYMENTS_FILE = path.join(DATA, 'payments.json');
+const CLAIMS_FILE = path.join(DATA, 'claims.json');
 
 /* ------------------------------------------------------------------ helpers */
 const nowISO = () => new Date().toISOString();
@@ -394,6 +397,8 @@ function publicUser(u) {
    Free accounts may keep CONFIG.freeTripLimit itineraries. Pro is unlimited and
    is granted three ways: an administrator, a licence key, or a purchase through
    the configured payment provider (optional). */
+async function readClaims() { return readJSON(CLAIMS_FILE, []); }
+async function writeClaims(list) { return writeJSONAtomic(CLAIMS_FILE, list); }
 async function readPayments() { return readJSON(PAYMENTS_FILE, []); }
 async function writePayments(list) { return writeJSONAtomic(PAYMENTS_FILE, list); }
 
@@ -1231,9 +1236,69 @@ async function handleApi(req, res, url) {
         provider: CONFIG.payments.provider || null,
         configured: !!(CONFIG.payments.provider && CONFIG.payments.keyId && CONFIG.payments.keySecret),
         checkoutUrl: CONFIG.payments.checkoutUrl,
-        webhook: !!CONFIG.payments.webhookSecret
+        webhook: !!CONFIG.payments.webhookSecret,
+        upi: CONFIG.payments.upiId ? { id: CONFIG.payments.upiId, name: CONFIG.payments.upiName } : null
       }
     });
+  }
+
+  /* UPI: the buyer pays by UPI, sends the reference, an administrator confirms */
+  if (parts[0] === 'billing' && parts[1] === 'claim' && method === 'POST') {
+    const u = requireAuth();
+    const body = await readBody(req, 1e4);
+    const reference = String(body.reference || '').trim().slice(0, 80);
+    if (reference.length < 4) return sendJSON(res, 400, { error: 'Enter the UPI reference (UTR) shown in your payment app.' });
+    const claims = await readClaims();
+    if (claims.some((c) => c.userId === u.id && c.status === 'pending')) {
+      return sendJSON(res, 409, { error: 'You already have a payment waiting to be confirmed.' });
+    }
+    const claim = {
+      id: 'clm_' + crypto.randomBytes(6).toString('hex'),
+      userId: u.id, name: u.name, email: u.email,
+      reference: reference, amount: CONFIG.planPrice, currency: CONFIG.planCurrency,
+      at: nowISO(), status: 'pending'
+    };
+    claims.push(claim);
+    await withLock(() => writeClaims(claims));
+    log('payment claim', u.email, reference);
+    return sendJSON(res, 201, { claim: claim });
+  }
+
+  if (parts[0] === 'billing' && parts[1] === 'claim' && method === 'GET') {
+    const u = requireAuth();
+    const claims = await readClaims();
+    const mine = claims.filter((c) => c.userId === u.id).slice(-5).reverse();
+    return sendJSON(res, 200, { claims: mine });
+  }
+
+  if (parts[0] === 'admin' && parts[1] === 'claims' && method === 'GET') {
+    requireAdmin();
+    const claims = await readClaims();
+    return sendJSON(res, 200, { claims: claims.slice(-100).reverse() });
+  }
+
+  if (parts[0] === 'admin' && parts[1] === 'claims' && parts[2] && method === 'POST') {
+    const admin = requireAdmin();
+    const body = await readBody(req, 1e4);
+    const claims = await readClaims();
+    const claim = claims.find((c) => c.id === parts[2]);
+    if (!claim) return sendJSON(res, 404, { error: 'That payment request was not found.' });
+    if (claim.status !== 'pending') return sendJSON(res, 409, { error: 'That request was already handled.' });
+    if (body.approve) {
+      const user = await grantProFromPayment(claim.userId, 'upi:' + claim.reference, 'upi');
+      if (!user) return sendJSON(res, 404, { error: 'The account no longer exists.' });
+      claim.status = 'approved';
+      claim.handledBy = admin.email;
+      claim.handledAt = nowISO();
+      await withLock(() => writeClaims(claims));
+      log('claim approved', claim.email, claim.reference);
+      return sendJSON(res, 200, { claim: claim, user: user });
+    }
+    claim.status = 'rejected';
+    claim.handledBy = admin.email;
+    claim.handledAt = nowISO();
+    await withLock(() => writeClaims(claims));
+    return sendJSON(res, 200, { claim: claim });
   }
 
   if (parts[0] === 'billing' && parts[1] === 'redeem' && method === 'POST') {

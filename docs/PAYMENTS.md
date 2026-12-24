@@ -65,6 +65,22 @@ webhook secret matters.
 | Price tampering | The amount comes from the server config, not from the page |
 | Webhook spoofing | Signature over the raw body with the webhook secret; unsigned requests get `400` |
 
+## Paying by UPI (no gateway needed)
+
+Works with no Razorpay account, including the phone app and the GitHub Pages demo:
+
+1. **Settings → Payments** (local mode) or `payments.upiId` / `payments.upiName` in the server config:
+   enter the UPI id that should receive the money.
+2. The paywall then shows **Pay ₹499 by UPI** — the id, a *Copy UPI id* button, an **Open UPI app** button
+   that launches GPay / PhonePe / Paytm with the amount filled in, and a box for the reference.
+3. The buyer pays, types the UTR/reference and presses **I have paid**. That creates a payment request.
+4. **Admin dashboard → Payment requests** lists it. Approve → that account becomes Pro (source `upi`);
+   Reject → the request closes.
+
+In server mode the requests live on the server (`data/claims.json`, `/api/billing/claim`,
+`/api/admin/claims`); in local mode they are kept on the device. Nothing is trusted automatically — the
+owner checks the reference in their UPI app before approving.
+
 ## Alternatives to paying
 
 Both remain available and need no provider: **licence keys** (Admin dashboard → *Licence key*) and a

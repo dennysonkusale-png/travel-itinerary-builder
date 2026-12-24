@@ -323,6 +323,18 @@
 | 208 | Older field names (cost, amount, actualCost) are picked up on restore | Pass |
 | 209 | Budget warns about activities marked Paid with no amount, and opens one | Pass |
 
+### Paying by UPI (v3.25.0)
+| # | Check | Result |
+|---|---|---|
+| 210 | With no payment method the dialog explains how to add one | Pass |
+| 211 | The owner can save a UPI id and payee name in Settings | Pass |
+| 212 | The UPI link carries id, name and amount (upi://pay?…) | Pass |
+| 213 | The paywall shows the id, a pay link, a copy button and a reference box | Pass |
+| 214 | “I have paid” records a payment request | Pass |
+| 215 | The Admin dashboard lists it and Approve switches the account to Pro | Pass |
+| 216 | Server: claim → admin list → approve, double handling refused (409) | Pass |
+| 217 | A too-short reference is refused (400) | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

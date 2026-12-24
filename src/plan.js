@@ -74,6 +74,62 @@
     return '<span class="chip' + (warn ? ' warn' : '') + '">' + U.esc(APP.trialText()) + '</span>';
   };
 
+  /* ------------------------------------------------------------- paying by UPI
+     Works with no payment gateway: the buyer pays the owner's UPI id, sends the
+     reference, and an administrator confirms it (the device admin in local mode). */
+  APP.PRO_PRICE = 499;
+
+  APP.upiInfo = function () {
+    const p = APP.prefs || {};
+    const server = (AUTH.serverInfo && AUTH.serverInfo.features && AUTH.serverInfo.features.upi) || null;
+    const id = (server && server.id) || p.upiId || '';
+    const name = (server && server.name) || p.upiName || 'Travel Itinerary Builder';
+    const price = Number((APP.serverPlans && APP.serverPlans.pro) || APP.PRO_PRICE);
+    return id ? { id: id, name: name, amount: price, currency: (APP.prefs && APP.prefs.currency) || 'INR' } : null;
+  };
+
+  APP.upiLink = function (info, note) {
+    if (!info) return '';
+    const q = [
+      'pa=' + encodeURIComponent(info.id),
+      'pn=' + encodeURIComponent(info.name),
+      'am=' + encodeURIComponent(String(info.amount)),
+      'cu=INR',
+      'tn=' + encodeURIComponent(note || 'Travel Planner Pro')
+    ].join('&');
+    return 'upi://pay?' + q;
+  };
+
+  APP.pendingClaims = function () {
+    try { return JSON.parse(localStorage.getItem('tib.claims.v1') || '[]'); } catch (e) { return []; }
+  };
+  function saveClaims(list) {
+    try { localStorage.setItem('tib.claims.v1', JSON.stringify(list)); } catch (e) {}
+  }
+
+  APP.actions['plan-claim'] = async function () {
+    const input = U.byId('plan-ref');
+    const reference = (input ? input.value : '').trim();
+    if (reference.length < 4) return APP.toast('Enter the UPI reference (UTR) shown in your payment app.', 'err', 5000);
+    try {
+      if (AUTH.mode === 'server') {
+        await APP.API.call('/api/billing/claim', { method: 'POST', body: { reference: reference } });
+      } else {
+        const list = APP.pendingClaims();
+        if (list.some(function (c) { return c.status === 'pending'; })) {
+          return APP.toast('You already have a payment waiting to be confirmed.', '', 5000);
+        }
+        list.push({ id: 'clm_' + Date.now().toString(36), userId: AUTH.user && AUTH.user.id, email: (AUTH.user || {}).email,
+          name: (AUTH.user || {}).name, reference: reference, amount: APP.PRO_PRICE, at: new Date().toISOString(), status: 'pending' });
+        saveClaims(list);
+      }
+      if (APP.closeModal) APP.closeModal();
+      APP.toast('Payment reference sent — Pro is unlocked as soon as it is confirmed.', 'ok', 7000);
+    } catch (e) {
+      APP.toast(e.message, 'err', 6000);
+    }
+  };
+
   /* ------------------------------------------------------------- the paywall */
   APP.upgradeModal = function (reason) {
     const planNow = APP.plan();
@@ -107,6 +163,31 @@
                 (plan.trialExpired ? 'Your trips stay readable and exportable.' : 'Keep everything you have built.') + '</p>') +
           '</div>' +
         '</div>' +
+        (function () {
+          const upi = APP.upiInfo();
+          if (plan.tier === 'pro') return '';
+          if (!upi) {
+            return '<div class="card" style="margin-top:14px"><div class="card-head"><h3 style="font-size:.9rem">How to buy</h3></div>' +
+              '<p class="small muted" style="margin:0">No payment method is set up yet. ' +
+              (serverMode
+                ? 'An administrator can issue a licence key or grant Pro from the Admin dashboard.'
+                : 'Set your UPI id in <strong>Settings → Payments</strong> (or ask the owner for a licence key).') +
+              '</p></div>';
+          }
+          return '<div class="card" style="margin-top:14px"><div class="card-head"><h3 style="font-size:.9rem">Pay ₹' + U.esc(upi.amount) + ' by UPI</h3>' +
+            '<span class="spacer"></span><span class="chip">' + U.esc(upi.currency) + '</span></div>' +
+            '<p class="small muted" style="margin:0 0 8px">Pay to <strong>' + U.esc(upi.id) + '</strong> (' + U.esc(upi.name) + '), then enter the reference number your UPI app shows.</p>' +
+            '<div class="row" style="gap:8px;margin-bottom:8px">' +
+              '<a class="btn btn-primary" href="' + U.attr(APP.upiLink(upi, 'Travel Planner Pro')) + '">' + APP.ico('wallet') + ' Open UPI app</a>' +
+              '<button class="btn" type="button" data-act="plan-copy-upi" data-id="' + U.attr(upi.id) + '">' + APP.ico('copy') + ' Copy UPI id</button>' +
+            '</div>' +
+            '<div class="row" style="gap:8px">' +
+              '<input type="text" id="plan-ref" placeholder="UPI reference / UTR number" style="flex:1 1 220px">' +
+              '<button class="btn" type="button" data-act="plan-claim">I have paid</button>' +
+            '</div>' +
+            '<p class="tiny muted" style="margin:8px 0 0">The reference is checked and Pro is switched on — usually within a day.</p>' +
+          '</div>';
+        })() +
         '<div class="card" style="margin-top:14px;background:var(--panel-2)">' +
           '<div class="card-head"><h3 style="font-size:.9rem">Already have a licence key?</h3></div>' +
           '<div class="row" style="gap:8px"><input type="text" id="plan-key" placeholder="TIB-PRO-XXXX-XXXX-XXXX" style="flex:1 1 220px;text-transform:uppercase">' +
@@ -154,6 +235,16 @@
       return html;
     };
   }
+
+  APP.actions['plan-copy-upi'] = function (el) {
+    const id = (el && el.dataset.id) || '';
+    if (navigator.clipboard && id) {
+      navigator.clipboard.writeText(id).then(function () { APP.toast('UPI id copied.', 'ok', 2500); })
+        .catch(function () { APP.toast('UPI id: ' + id, '', 5000); });
+    } else {
+      APP.toast('UPI id: ' + id, '', 5000);
+    }
+  };
 
   APP.actions['plan-redeem'] = async function () {
     const input = U.byId('plan-key');
@@ -341,4 +432,120 @@
     }
     if (APP.renderUserChip) APP.renderUserChip();
   };
+})();
+
+/* =====================================================================
+   Payment settings (owner) and payment requests in the Admin dashboard
+   ===================================================================== */
+(function () {
+  'use strict';
+  const APP = window.APP, U = APP.U, AUTH = APP.AUTH;
+  APP.actions = APP.actions || {};
+
+  /** Settings → Payments: the UPI id people pay to (local mode; the server sets it in config). */
+  const baseSettings = APP.views.settings;
+  if (baseSettings) {
+    APP.views.settings = function () {
+      let html = baseSettings();
+      if (AUTH.mode === 'server') return html;         // set in server config instead
+      const p = APP.prefs || {};
+      const card = '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Payments</h2>' +
+        '<span class="spacer"></span><span class="chip">' + (p.upiId ? 'UPI on' : 'no payment method') + '</span></div>' +
+        '<p class="small muted" style="margin:0 0 10px">Let people buy Pro by UPI. They pay this UPI id, send the reference, ' +
+        'and you approve it in the Admin dashboard. Leave it empty to hide the buy option.</p>' +
+        '<div class="form-grid">' +
+          '<div class="field"><label for="upi-id">UPI id</label><input type="text" id="upi-id" value="' + U.attr(p.upiId || '') + '" placeholder="name@okhdfcbank"></div>' +
+          '<div class="field"><label for="upi-name">Payee name</label><input type="text" id="upi-name" value="' + U.attr(p.upiName || '') + '" placeholder="Travel Itinerary Builder"></div>' +
+        '</div>' +
+        '<div class="row" style="gap:8px;margin-top:10px"><button class="btn btn-primary" data-act="upi-save">Save payment details</button>' +
+        (p.upiId ? '<a class="btn" href="' + U.attr(APP.upiLink(APP.upiInfo(), 'Travel Planner Pro')) + '">' + APP.ico('wallet') + ' Test the UPI link</a>' : '') +
+        '</div></div>';
+      const i = html.indexOf('<div class="split">');
+      return i >= 0 ? html.slice(0, i) + card + html.slice(i) : html + card;
+    };
+  }
+
+  APP.actions['upi-save'] = function () {
+    const id = ((U.byId('upi-id') || {}).value || '').trim();
+    const name = ((U.byId('upi-name') || {}).value || '').trim();
+    if (id && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(id)) {
+      return APP.toast('That does not look like a UPI id (it looks like name@bank).', 'err', 5000);
+    }
+    APP.prefs.upiId = id;
+    APP.prefs.upiName = name || 'Travel Itinerary Builder';
+    APP.savePrefs();
+    APP.renderView();
+    APP.toast(id ? 'UPI payments are on.' : 'UPI payments are off.', 'ok');
+  };
+
+  /* ------------------------------------------------- payment requests (admin) */
+  APP.claimsCache = { local: null, server: null };
+
+  APP.loadClaims = async function () {
+    if (AUTH.mode === 'server') {
+      try {
+        const res = await APP.API.call('/api/admin/claims');
+        APP.claimsCache.server = res.claims || [];
+      } catch (e) { APP.claimsCache.server = []; }
+    } else {
+      APP.claimsCache.local = APP.pendingClaims();
+    }
+    return AUTH.mode === 'server' ? APP.claimsCache.server : APP.claimsCache.local;
+  };
+
+  APP.claimsCard = function () {
+    const list = (AUTH.mode === 'server' ? APP.claimsCache.server : APP.claimsCache.local) || [];
+    const pending = list.filter(function (c) { return c.status === 'pending'; });
+    if (!pending.length) return '';
+    return '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Payment requests</h2>' +
+      '<span class="spacer"></span><span class="chip warn">' + pending.length + ' waiting</span></div>' +
+      '<div class="table-wrap"><table class="table"><thead><tr><th>Who</th><th>UPI reference</th><th class="num">Amount</th><th>When</th><th></th></tr></thead><tbody>' +
+      pending.map(function (c) {
+        return '<tr><td>' + U.esc(c.name || c.email || '') + '<div class="tiny muted">' + U.esc(c.email || '') + '</div></td>' +
+          '<td><code>' + U.esc(c.reference || '') + '</code></td>' +
+          '<td class="num">' + U.money(c.amount || APP.PRO_PRICE, 'INR') + '</td>' +
+          '<td class="tiny">' + U.esc(c.at ? new Date(c.at).toLocaleString('en-IN', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }) : '') + '</td>' +
+          '<td><button class="btn btn-sm btn-primary" data-act="claim-approve" data-id="' + U.attr(c.id) + '">Approve</button> ' +
+              '<button class="btn btn-sm" data-act="claim-reject" data-id="' + U.attr(c.id) + '">Reject</button></td></tr>';
+      }).join('') +
+      '</tbody></table></div>' +
+      '<p class="tiny muted" style="margin:8px 0 0">Check the reference in your UPI app before approving. Approving switches that account to Pro.</p></div>';
+  };
+
+  APP.actions['claim-approve'] = async function (el) {
+    await handleClaim(el.dataset.id, true);
+  };
+  APP.actions['claim-reject'] = async function (el) {
+    await handleClaim(el.dataset.id, false);
+  };
+
+  async function handleClaim(id, approve) {
+    try {
+      if (AUTH.mode === 'server') {
+        await APP.API.call('/api/admin/claims/' + encodeURIComponent(id), { method: 'POST', body: { approve: approve } });
+        await APP.loadClaims();
+      } else {
+        const list = APP.pendingClaims();
+        const c = list.find(function (x) { return x.id === id; });
+        if (!c) return APP.toast('That request is gone.', 'err');
+        c.status = approve ? 'approved' : 'rejected';
+        c.handledAt = new Date().toISOString();
+        try { localStorage.setItem('tib.claims.v1', JSON.stringify(list)); } catch (e) {}
+        if (approve && c.userId) {
+          const user = await APP.AuthDB.get(c.userId);
+          if (user) {
+            user.plan = { tier: 'pro', since: new Date().toISOString(), source: 'upi', reference: c.reference };
+            await APP.AuthDB.put(user);
+            if (AUTH.user && AUTH.user.id === user.id) AUTH.user = user;
+          }
+        }
+        await APP.loadClaims();
+      }
+      APP.renderView();
+      APP.toast(approve ? 'Approved — that account is Pro now.' : 'Request rejected.', 'ok', 4000);
+    } catch (e) {
+      APP.toast(e.message, 'err', 5000);
+    }
+  }
+
 })();

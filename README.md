@@ -308,6 +308,10 @@ Setup for each provider — consoles, scopes, redirect URIs, Apple's key file �
 
 ## Taking money for Pro
 
+Two ways to take money: **UPI** (no gateway — the buyer pays your UPI id, sends the reference, you approve
+it in the Admin dashboard) or **Razorpay** (card/UPI checkout with server-side verification). Set either one
+and the paywall uses it; with neither it tells you how to add one.
+
 The paywall's **Get Pro** button opens Razorpay Checkout and the server verifies the payment before the
 account is upgraded — signature checked with your key secret, each payment id usable once, and a webhook so
 a payment still lands if the browser closes. Set `payments.keyId`, `keySecret` and `webhookSecret` on the
