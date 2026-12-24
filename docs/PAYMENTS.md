@@ -65,6 +65,35 @@ webhook secret matters.
 | Price tampering | The amount comes from the server config, not from the page |
 | Webhook spoofing | Signature over the raw body with the webhook secret; unsigned requests get `400` |
 
+## Several payment accounts (UPI or bank)
+
+The owner can list as many accounts as needed — a personal UPI id, a business UPI id, a bank account for
+NEFT/IMPS, anything.
+
+**Browser/app (local accounts):** Settings → **Payments** → add an account: type (UPI or Bank transfer),
+a label such as *Personal GPay* or *HDFC savings*, then the UPI id / payee name, or the account holder,
+account number, IFSC and bank. Add as many as you like; each can be edited or removed.
+
+**Server:** put them in the config:
+
+```json
+"payments": {
+  "methods": [
+    { "type": "upi",  "label": "Personal GPay", "upiId": "name@okhdfcbank", "name": "Denny Sonkusale" },
+    { "type": "upi",  "label": "Business",      "upiId": "business@okhdfcbank", "name": "Sonkusale Travels" },
+    { "type": "bank", "label": "HDFC savings", "holder": "Denny Sonkusale",
+      "account": "50100012345678", "ifsc": "HDFC0001234", "bank": "HDFC Bank" }
+  ]
+}
+```
+
+A single `upiId` still works if you prefer one account.
+
+**What the buyer sees:** the paywall lists every account with its details — UPI ids get *Open UPI app* and
+*Copy UPI id*, bank accounts get *Copy details*. With more than one, a **“Which account did you pay?”**
+selector sits above the reference box, and the payment request records the chosen account so the Admin
+dashboard shows it next to the reference.
+
 ## Paying by UPI (no gateway needed)
 
 Works with no Razorpay account, including the phone app and the GitHub Pages demo:

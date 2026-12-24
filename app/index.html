@@ -930,7 +930,7 @@ body.readonly .card:has(.quick-add){display:none!important}
     <main class="view" id="view" tabindex="-1" role="main"></main>
 
     <footer class="buildstamp">
-      <span id="stamp-text">Travel Itinerary Builder v3.26.0</span>
+      <span id="stamp-text">Travel Itinerary Builder v3.27.0</span>
       <span class="dot">•</span>
       <span>Works offline · Data stored locally in this browser</span>
       <span class="dot" id="credit-dot">•</span>
@@ -958,7 +958,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
 
   const APP = (window.APP = window.APP || {});
-  APP.version = '3.26.0';
+  APP.version = '3.27.0';
   APP.built = '24 Dec 2026';
   APP.trips = [];          // replaced by the stored trips once the data layer opens
   APP.itinDay = null;
@@ -2464,7 +2464,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.26.0';
+  APP.version = '3.27.0';
   APP.built = '24 Dec 2026';
   APP.SCHEMA = 2;
   APP.schemaVersion = 2;
@@ -3164,7 +3164,7 @@ body.readonly .card:has(.quick-add){display:none!important}
   'use strict';
   const APP = window.APP, U = APP.U;
 
-  APP.version = '3.26.0';
+  APP.version = '3.27.0';
   APP.built = '24 Dec 2026';
   APP.SCHEMA = 2;
 
@@ -13170,13 +13170,28 @@ body.readonly .card:has(.quick-add){display:none!important}
      reference, and an administrator confirms it (the device admin in local mode). */
   APP.PRO_PRICE = 499;
 
-  APP.upiInfo = function () {
-    const p = APP.prefs || {};
-    const server = (AUTH.serverInfo && AUTH.serverInfo.features && AUTH.serverInfo.features.upi) || null;
-    const id = (server && server.id) || p.upiId || '';
-    const name = (server && server.name) || p.upiName || 'Travel Itinerary Builder';
+  /** The payment accounts the owner has listed. UPI or bank transfer. */
+  APP.paymentMethods = function () {
     const price = Number((APP.serverPlans && APP.serverPlans.pro) || APP.PRO_PRICE);
-    return id ? { id: id, name: name, amount: price, currency: (APP.prefs && APP.prefs.currency) || 'INR' } : null;
+    const out = [];
+    if (AUTH.mode === 'server' && AUTH.serverInfo && AUTH.serverInfo.features) {
+      const list = AUTH.serverInfo.features.methods || AUTH.serverInfo.features.upi;
+      if (Array.isArray(list)) list.forEach(function (m) { out.push(Object.assign({ amount: price, currency: 'INR' }, m)); });
+      else if (list && list.id) out.push({ id: 'pm_upi', type: 'upi', label: 'UPI', upiId: list.id, name: list.name, amount: price, currency: 'INR' });
+      return out;
+    }
+    const p = APP.prefs || {};
+    const list = Array.isArray(p.paymentMethods) ? p.paymentMethods : [];
+    list.forEach(function (m) { if (m && m.id) out.push(Object.assign({ amount: price, currency: 'INR' }, m)); });
+    if (!out.length && p.upiId) {
+      out.push({ id: 'pm_upi', type: 'upi', label: 'UPI', upiId: p.upiId, name: p.upiName || 'Travel Itinerary Builder', amount: price, currency: 'INR' });
+    }
+    return out;
+  };
+
+  APP.upiInfo = function () {
+    const m = APP.paymentMethods().filter(function (x) { return x.type !== 'bank'; })[0];
+    return m ? { id: m.upiId, name: m.name || 'Travel Itinerary Builder', amount: m.amount, currency: m.currency } : null;
   };
 
   APP.upiLink = function (info, note) {
@@ -13203,15 +13218,20 @@ body.readonly .card:has(.quick-add){display:none!important}
     const reference = (input ? input.value : '').trim();
     if (reference.length < 4) return APP.toast('Enter the UPI reference (UTR) shown in your payment app.', 'err', 5000);
     try {
+      const sel = U.byId('plan-method');
+      const methodId = sel ? sel.value : (APP.paymentMethods()[0] || {}).id;
+      const method = APP.paymentMethods().filter(function (m) { return m.id === methodId; })[0] || {};
+      const methodLabel = method.label || method.upiId || '';
       if (AUTH.mode === 'server') {
-        await APP.API.call('/api/billing/claim', { method: 'POST', body: { reference: reference } });
+        await APP.API.call('/api/billing/claim', { method: 'POST', body: { reference: reference, method: methodLabel, methodId: methodId } });
       } else {
         const list = APP.pendingClaims();
         if (list.some(function (c) { return c.status === 'pending'; })) {
           return APP.toast('You already have a payment waiting to be confirmed.', '', 5000);
         }
         list.push({ id: 'clm_' + Date.now().toString(36), userId: AUTH.user && AUTH.user.id, email: (AUTH.user || {}).email,
-          name: (AUTH.user || {}).name, reference: reference, amount: APP.PRO_PRICE, at: new Date().toISOString(), status: 'pending' });
+          name: (AUTH.user || {}).name, reference: reference, amount: APP.PRO_PRICE, method: methodLabel, methodId: methodId,
+          at: new Date().toISOString(), status: 'pending' });
         saveClaims(list);
       }
       if (APP.closeModal) APP.closeModal();
@@ -13250,17 +13270,18 @@ body.readonly .card:has(.quick-add){display:none!important}
             (plan.tier === 'pro' ? '<span class="chip ok">Active</span>'
               : (serverMode && payments
                   ? '<button class="btn btn-primary btn-block" data-act="plan-buy">' + APP.ico('wallet') + ' Get Pro</button>'
-                  : (APP.upiInfo()
-                      ? '<button class="btn btn-primary btn-block" data-act="plan-pay-upi">' + APP.ico('wallet') + ' Pay ₹' + U.esc(APP.upiInfo().amount) + ' by UPI</button>'
+                  : (APP.paymentMethods().length
+                      ? '<button class="btn btn-primary btn-block" data-act="plan-pay-upi">' + APP.ico('wallet') + ' Pay ₹' + U.esc(APP.paymentMethods()[0].amount) + ' by UPI</button>'
                       : '<button class="btn btn-primary btn-block" data-act="plan-setup">' + APP.ico('wallet') + ' Set up payment</button>')) +
                 '<p class="tiny muted" style="margin:6px 0 0;text-align:center">' +
                 (plan.trialExpired ? 'Your trips stay readable and exportable.' : 'Keep everything you have built.') + '</p>') +
           '</div>' +
         '</div>' +
         (function () {
-          const upi = APP.upiInfo();
+          const methods = APP.paymentMethods();
+          const upi = methods.length ? methods[0] : null;
           if (plan.tier === 'pro') return '';
-          if (!upi) {
+          if (!methods.length) {
             return '<div class="card" style="margin-top:14px"><div class="card-head"><h3 style="font-size:.9rem">How to buy</h3></div>' +
               '<p class="small muted" style="margin:0 0 10px">No payment method is set up yet. ' +
               (serverMode
@@ -13273,16 +13294,39 @@ body.readonly .card:has(.quick-add){display:none!important}
                 '</div>') +
               '</div>';
           }
-          return '<div class="card" style="margin-top:14px"><div class="card-head"><h3 style="font-size:.9rem">Pay ₹' + U.esc(upi.amount) + ' by UPI</h3>' +
-            '<span class="spacer"></span><span class="chip">' + U.esc(upi.currency) + '</span></div>' +
-            '<p class="small muted" style="margin:0 0 8px">Pay to <strong>' + U.esc(upi.id) + '</strong> (' + U.esc(upi.name) + '), then enter the reference number your UPI app shows.</p>' +
-            '<div class="row" style="gap:8px;margin-bottom:8px">' +
-              '<a class="btn btn-primary" href="' + U.attr(APP.upiLink(upi, 'Travel Planner Pro')) + '">' + APP.ico('wallet') + ' Open UPI app</a>' +
-              '<button class="btn" type="button" data-act="plan-copy-upi" data-id="' + U.attr(upi.id) + '">' + APP.ico('copy') + ' Copy UPI id</button>' +
-            '</div>' +
-            '<div class="row" style="gap:8px">' +
+          return '<div class="card" style="margin-top:14px"><div class="card-head"><h3 style="font-size:.9rem">Pay ₹' + U.esc(methods[0].amount) + ' — ' + (methods.length > 1 ? methods.length + ' payment options' : 'one payment option') + '</h3>' +
+            '<span class="spacer"></span><span class="chip">' + U.esc(methods[0].currency) + '</span></div>' +
+            '<p class="small muted" style="margin:0 0 10px">Pay to any account below, then enter the reference number your payment app shows. ' +
+            'The owner checks it and Pro is switched on.</p>' +
+            methods.map(function (m) {
+              if (m.type === 'bank') {
+                const rows = [['Account name', m.holder], ['Account number', m.account], ['IFSC', m.ifsc], ['Bank', m.bank], ['UPI', m.upiId]]
+                  .filter(function (r) { return r[1]; });
+                return '<div class="pay-method"><div class="pay-method-head"><strong>' + U.esc(m.label || 'Bank transfer') + '</strong>' +
+                  '<span class="chip">bank transfer</span></div>' +
+                  rows.map(function (r) {
+                    return '<div class="kv-row"><span class="tiny muted">' + U.esc(r[0]) + '</span><span><strong>' + U.esc(r[1]) + '</strong></span></div>';
+                  }).join('') +
+                  '<button class="btn btn-sm" type="button" data-act="plan-copy-bank" data-id="' + U.attr(m.id) + '">' + APP.ico('copy') + ' Copy details</button>' +
+                '</div>';
+              }
+              return '<div class="pay-method"><div class="pay-method-head"><strong>' + U.esc(m.label || 'UPI') + '</strong>' +
+                '<span class="chip">UPI</span></div>' +
+                '<div class="kv-row"><span class="tiny muted">UPI id</span><span><strong>' + U.esc(m.upiId) + '</strong></span></div>' +
+                (m.name ? '<div class="kv-row"><span class="tiny muted">Payee</span><span>' + U.esc(m.name) + '</span></div>' : '') +
+                '<div class="row" style="gap:8px;margin-top:6px">' +
+                  '<a class="btn btn-sm btn-primary" href="' + U.attr(APP.upiLink({ id: m.upiId, name: m.name || 'Travel Itinerary Builder', amount: m.amount }, 'Travel Planner Pro')) + '">' + APP.ico('wallet') + ' Open UPI app</a>' +
+                  '<button class="btn btn-sm" type="button" data-act="plan-copy-upi" data-id="' + U.attr(m.upiId) + '">' + APP.ico('copy') + ' Copy UPI id</button>' +
+                '</div></div>';
+            }).join('') +
+            (methods.length > 1
+              ? '<div class="field" style="margin-top:10px"><label for="plan-method">Which account did you pay?</label><select id="plan-method">' +
+                methods.map(function (m) { return '<option value="' + U.attr(m.id) + '">' + U.esc(m.label || m.upiId || 'Account') + '</option>'; }).join('') +
+                '</select></div>'
+              : '') +
+            '<div class="row" style="gap:8px;margin-top:10px">' +
               '<input type="text" id="plan-ref" placeholder="UPI reference / UTR number" style="flex:1 1 220px">' +
-              '<button class="btn" type="button" data-act="plan-claim">I have paid</button>' +
+              '<button class="btn btn-primary" type="button" data-act="plan-claim">I have paid</button>' +
             '</div>' +
             '<p class="tiny muted" style="margin:8px 0 0">The reference is checked and Pro is switched on — usually within a day.</p>' +
           '</div>';
@@ -13334,6 +13378,15 @@ body.readonly .card:has(.quick-add){display:none!important}
       return html;
     };
   }
+
+  APP.actions['plan-copy-bank'] = function (el) {
+    const m = APP.paymentMethods().filter(function (x) { return x.id === (el && el.dataset.id); })[0];
+    if (!m) return;
+    const text = [m.holder, m.account, m.ifsc, m.bank, m.upiId].filter(Boolean).join(' · ');
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { APP.toast('Bank details copied.', 'ok', 2500); })
+      .catch(function () { APP.toast(text, '', 6000); });
+    else APP.toast(text, '', 6000);
+  };
 
   APP.actions['plan-copy-upi'] = function (el) {
     const id = (el && el.dataset.id) || '';
@@ -13574,40 +13627,100 @@ body.readonly .card:has(.quick-add){display:none!important}
   const APP = window.APP, U = APP.U, AUTH = APP.AUTH;
   APP.actions = APP.actions || {};
 
-  /** Settings → Payments: the UPI id people pay to (local mode; the server sets it in config). */
+  /** Settings → Payments: the accounts buyers can pay into (local mode). */
   const baseSettings = APP.views.settings;
   if (baseSettings) {
     APP.views.settings = function () {
       let html = baseSettings();
-      if (AUTH.mode === 'server') return html;         // set in server config instead
-      const p = APP.prefs || {};
+      if (AUTH.mode === 'server') return html;         // set in the server config instead
+      const list = APP.paymentMethods();
+      const rows = list.map(function (m) {
+        const detail = m.type === 'bank'
+          ? [m.holder, m.account, m.ifsc, m.bank].filter(Boolean).join(' · ')
+          : [m.upiId, m.name].filter(Boolean).join(' · ');
+        return '<div class="pay-method"><div class="pay-method-head"><strong>' + U.esc(m.label || (m.type === 'bank' ? 'Bank transfer' : 'UPI')) + '</strong>' +
+          '<span class="chip">' + (m.type === 'bank' ? 'bank' : 'UPI') + '</span><span class="spacer"></span>' +
+          '<button class="btn btn-sm" data-act="pm-edit" data-id="' + U.attr(m.id) + '">Edit</button>' +
+          '<button class="btn btn-sm" data-act="pm-del" data-id="' + U.attr(m.id) + '">Remove</button></div>' +
+          '<div class="tiny muted" style="margin-top:4px">' + U.esc(detail) + '</div></div>';
+      }).join('');
+      const editing = APP._pmEdit ? APP.paymentMethods().filter(function (m) { return m.id === APP._pmEdit; })[0] || {} : {};
       const card = '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Payments</h2>' +
-        '<span class="spacer"></span><span class="chip">' + (p.upiId ? 'UPI on' : 'no payment method') + '</span></div>' +
-        '<p class="small muted" style="margin:0 0 10px">Let people buy Pro by UPI. They pay this UPI id, send the reference, ' +
-        'and you approve it in the Admin dashboard. Leave it empty to hide the buy option.</p>' +
-        '<div class="form-grid">' +
-          '<div class="field"><label for="upi-id">UPI id</label><input type="text" id="upi-id" value="' + U.attr(p.upiId || '') + '" placeholder="name@okhdfcbank"></div>' +
-          '<div class="field"><label for="upi-name">Payee name</label><input type="text" id="upi-name" value="' + U.attr(p.upiName || '') + '" placeholder="Travel Itinerary Builder"></div>' +
-        '</div>' +
-        '<div class="row" style="gap:8px;margin-top:10px"><button class="btn btn-primary" data-act="upi-save">Save payment details</button>' +
-        (p.upiId ? '<a class="btn" href="' + U.attr(APP.upiLink(APP.upiInfo(), 'Travel Planner Pro')) + '">' + APP.ico('wallet') + ' Test the UPI link</a>' : '') +
-        '</div></div>';
+        '<span class="spacer"></span><span class="chip' + (list.length ? ' ok' : '') + '">' + (list.length ? list.length + ' account' + (list.length === 1 ? '' : 's') : 'no payment method') + '</span></div>' +
+        '<p class="small muted" style="margin:0 0 10px">Add the UPI ids or bank accounts that should receive payments. ' +
+        'Buyers see every one of them, pay into whichever they like, and you approve the reference in the Admin dashboard.</p>' +
+        (rows || '<p class="tiny muted" style="margin:0 0 10px">No payment account yet.</p>') +
+        '<div class="card" style="margin-top:10px;background:var(--panel-2)"><div class="card-head"><h3 style="font-size:.9rem">' +
+          (APP._pmEdit ? 'Edit account' : 'Add an account') + '</h3></div>' +
+          '<div class="form-grid">' +
+            '<div class="field"><label for="pm-type">Type</label><select id="pm-type">' +
+              '<option value="upi"' + ((editing.type || 'upi') === 'upi' ? ' selected' : '') + '>UPI</option>' +
+              '<option value="bank"' + (editing.type === 'bank' ? ' selected' : '') + '>Bank transfer</option></select></div>' +
+            '<div class="field"><label for="pm-label">Label</label><input type="text" id="pm-label" value="' + U.attr(editing.label || '') + '" placeholder="Personal GPay / HDFC savings"></div>' +
+            '<div class="field"><label for="upi-id">UPI id</label><input type="text" id="upi-id" value="' + U.attr(editing.upiId || '') + '" placeholder="name@okhdfcbank"></div>' +
+            '<div class="field"><label for="upi-name">Payee name</label><input type="text" id="upi-name" value="' + U.attr(editing.name || '') + '" placeholder="Denny Sonkusale"></div>' +
+            '<div class="field"><label for="pm-holder">Account holder</label><input type="text" id="pm-holder" value="' + U.attr(editing.holder || '') + '" placeholder="Denny Sonkusale"></div>' +
+            '<div class="field"><label for="pm-account">Account number</label><input type="text" id="pm-account" value="' + U.attr(editing.account || '') + '" placeholder="50100012345678"></div>' +
+            '<div class="field"><label for="pm-ifsc">IFSC</label><input type="text" id="pm-ifsc" value="' + U.attr(editing.ifsc || '') + '" placeholder="HDFC0001234"></div>' +
+            '<div class="field"><label for="pm-bank">Bank</label><input type="text" id="pm-bank" value="' + U.attr(editing.bank || '') + '" placeholder="HDFC Bank"></div>' +
+          '</div>' +
+          '<p class="tiny muted" style="margin:8px 0 0">Fill the UPI fields, the bank fields, or both.</p>' +
+          '<div class="row" style="gap:8px;margin-top:10px"><button class="btn btn-primary" data-act="pm-save">' + (APP._pmEdit ? 'Save changes' : 'Add account') + '</button>' +
+          (APP._pmEdit ? '<button class="btn" data-act="pm-cancel">Cancel</button>' : '') +
+          '</div></div></div>';
       const i = html.indexOf('<div class="split">');
       return i >= 0 ? html.slice(0, i) + card + html.slice(i) : html + card;
     };
   }
 
-  APP.actions['upi-save'] = function () {
-    const id = ((U.byId('upi-id') || {}).value || '').trim();
-    const name = ((U.byId('upi-name') || {}).value || '').trim();
-    if (id && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(id)) {
+  APP.actions['pm-save'] = function () {
+    const val = function (id) { return ((U.byId(id) || {}).value || '').trim(); };
+    const type = val('pm-type') === 'bank' ? 'bank' : 'upi';
+    const m = {
+      id: APP._pmEdit || ('pm_' + Date.now().toString(36)),
+      type: type,
+      label: val('pm-label'),
+      upiId: val('upi-id'),
+      name: val('upi-name'),
+      holder: val('pm-holder'),
+      account: val('pm-account'),
+      ifsc: val('pm-ifsc').toUpperCase(),
+      bank: val('pm-bank')
+    };
+    if (m.upiId && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(m.upiId)) {
       return APP.toast('That does not look like a UPI id (it looks like name@bank).', 'err', 5000);
     }
-    APP.prefs.upiId = id;
-    APP.prefs.upiName = name || 'Travel Itinerary Builder';
+    if (type === 'upi' && !m.upiId) return APP.toast('A UPI account needs a UPI id.', 'err', 4000);
+    if (type === 'bank' && (!m.account || !m.ifsc)) return APP.toast('A bank account needs an account number and an IFSC code.', 'err', 4000);
+    if (!m.label) m.label = m.upiId || (m.bank || 'Bank') + ' ····' + String(m.account || '').slice(-4);
+    const list = APP.paymentMethods().filter(function (x) { return x.id !== m.id; }).map(function (x) {
+      return { id: x.id, type: x.type, label: x.label, upiId: x.upiId, name: x.name, holder: x.holder, account: x.account, ifsc: x.ifsc, bank: x.bank };
+    });
+    list.push(m);
+    APP.prefs.paymentMethods = list;
+    APP.savePrefs();
+    APP._pmEdit = null;
+    APP.renderView();
+    APP.toast('Payment account saved.', 'ok');
+  };
+
+  APP.actions['pm-edit'] = function (el) {
+    APP._pmEdit = el.dataset.id;
+    APP.renderView();
+    const form = U.byId('pm-label');
+    if (form) form.scrollIntoView({ block: 'center' });
+  };
+  APP.actions['pm-cancel'] = function () { APP._pmEdit = null; APP.renderView(); };
+  APP.actions['pm-del'] = function (el) {
+    const id = el.dataset.id;
+    const list = APP.paymentMethods().filter(function (x) { return x.id !== id; }).map(function (x) {
+      return { id: x.id, type: x.type, label: x.label, upiId: x.upiId, name: x.name, holder: x.holder, account: x.account, ifsc: x.ifsc, bank: x.bank };
+    });
+    APP.prefs.paymentMethods = list;
+    if (APP.prefs.upiId) { APP.prefs.upiId = ''; }   // the old single-id field is replaced by the list
     APP.savePrefs();
     APP.renderView();
-    APP.toast(id ? 'UPI payments are on.' : 'UPI payments are off.', 'ok');
+    APP.toast('Payment account removed.', 'ok');
   };
 
   /* ------------------------------------------------- payment requests (admin) */
@@ -13634,7 +13747,7 @@ body.readonly .card:has(.quick-add){display:none!important}
       '<div class="table-wrap"><table class="table"><thead><tr><th>Who</th><th>UPI reference</th><th class="num">Amount</th><th>When</th><th></th></tr></thead><tbody>' +
       pending.map(function (c) {
         return '<tr><td>' + U.esc(c.name || c.email || '') + '<div class="tiny muted">' + U.esc(c.email || '') + '</div></td>' +
-          '<td><code>' + U.esc(c.reference || '') + '</code></td>' +
+          '<td><code>' + U.esc(c.reference || '') + '</code>' + (c.method ? '<div class="tiny muted">' + U.esc(c.method) + '</div>' : '') + '</td>' +
           '<td class="num">' + U.money(c.amount || APP.PRO_PRICE, 'INR') + '</td>' +
           '<td class="tiny">' + U.esc(c.at ? new Date(c.at).toLocaleString('en-IN', { day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit' }) : '') + '</td>' +
           '<td><button class="btn btn-sm btn-primary" data-act="claim-approve" data-id="' + U.attr(c.id) + '">Approve</button> ' +

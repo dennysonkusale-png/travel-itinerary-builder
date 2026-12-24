@@ -344,6 +344,19 @@
 | 221 | Pressing it focuses the reference box (no dead end) | Pass |
 | 222 | The owner can unlock Pro directly on the device | Pass |
 
+### Several payment accounts (v3.27.0)
+| # | Check | Result |
+|---|---|---|
+| 223 | Settings shows the payments card with an add-account form | Pass |
+| 224 | A UPI account is saved with its label | Pass |
+| 225 | A bank account is saved with IFSC and holder | Pass |
+| 226 | A malformed UPI id is refused | Pass |
+| 227 | The paywall lists every account with its details | Pass |
+| 228 | A buyer can choose which account they paid | Pass |
+| 229 | The payment request records the chosen account | Pass |
+| 230 | An account can be removed | Pass |
+| 231 | Server: config `payments.methods` reaches the plans endpoint | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

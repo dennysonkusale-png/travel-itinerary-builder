@@ -67,7 +67,8 @@ function loadConfig() {
       apiBase: String((cfg.payments && cfg.payments.apiBase) || process.env.PAYMENTS_API_BASE || 'https://api.razorpay.com'),
       checkoutUrl: String((cfg.payments && cfg.payments.checkoutUrl) || process.env.PAYMENTS_CHECKOUT_URL || 'https://checkout.razorpay.com/v1/checkout.js'),
       upiId: String((cfg.payments && cfg.payments.upiId) || process.env.PAYMENTS_UPI_ID || ''),
-      upiName: String((cfg.payments && cfg.payments.upiName) || process.env.PAYMENTS_UPI_NAME || 'Travel Itinerary Builder')
+      upiName: String((cfg.payments && cfg.payments.upiName) || process.env.PAYMENTS_UPI_NAME || 'Travel Itinerary Builder'),
+      methods: Array.isArray(cfg.payments && cfg.payments.methods) ? cfg.payments.methods : []
     },
     tokenDays: Number(cfg.tokenDays || process.env.TOKEN_DAYS || 7),
     maxBodyMB: Number(cfg.maxBodyMB || 40),
@@ -359,6 +360,31 @@ async function upsertOauthUser(provider, profile) {
   await withLock(() => writeUsers(users));
   log('registered via ' + provider, email, created.role);
   return created;
+}
+
+/** Every account a buyer may pay into: the list in the config, or the single UPI id. */
+function paymentMethods() {
+  const out = [];
+  (CONFIG.payments.methods || []).forEach(function (m, i) {
+    if (!m) return;
+    const type = m.type === 'bank' ? 'bank' : 'upi';
+    out.push({
+      id: String(m.id || ('pm_' + (i + 1))),
+      type: type,
+      label: String(m.label || m.upiId || m.bank || 'Account'),
+      upiId: String(m.upiId || ''),
+      name: String(m.name || m.holder || ''),
+      holder: String(m.holder || ''),
+      account: String(m.account || ''),
+      ifsc: String(m.ifsc || ''),
+      bank: String(m.bank || '')
+    });
+  });
+  if (!out.length && CONFIG.payments.upiId) {
+    out.push({ id: 'pm_upi', type: 'upi', label: 'UPI', upiId: CONFIG.payments.upiId,
+      name: CONFIG.payments.upiName, holder: '', account: '', ifsc: '', bank: '' });
+  }
+  return out;
 }
 
 function planOf(u) {
@@ -1237,7 +1263,8 @@ async function handleApi(req, res, url) {
         configured: !!(CONFIG.payments.provider && CONFIG.payments.keyId && CONFIG.payments.keySecret),
         checkoutUrl: CONFIG.payments.checkoutUrl,
         webhook: !!CONFIG.payments.webhookSecret,
-        upi: CONFIG.payments.upiId ? { id: CONFIG.payments.upiId, name: CONFIG.payments.upiName } : null
+        upi: CONFIG.payments.upiId ? { id: CONFIG.payments.upiId, name: CONFIG.payments.upiName } : null,
+        methods: paymentMethods()
       }
     });
   }
@@ -1252,10 +1279,13 @@ async function handleApi(req, res, url) {
     if (claims.some((c) => c.userId === u.id && c.status === 'pending')) {
       return sendJSON(res, 409, { error: 'You already have a payment waiting to be confirmed.' });
     }
+    const method = String(body.method || '').slice(0, 80);
+    const methodId = String(body.methodId || '').slice(0, 40);
     const claim = {
       id: 'clm_' + crypto.randomBytes(6).toString('hex'),
       userId: u.id, name: u.name, email: u.email,
       reference: reference, amount: CONFIG.planPrice, currency: CONFIG.planCurrency,
+      method: method, methodId: methodId,
       at: nowISO(), status: 'pending'
     };
     claims.push(claim);
