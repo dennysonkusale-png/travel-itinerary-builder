@@ -335,6 +335,15 @@
 | 216 | Server: claim → admin list → approve, double handling refused (409) | Pass |
 | 217 | A too-short reference is refused (400) | Pass |
 
+### Paywall without a payment gateway (v3.26.0)
+| # | Check | Result |
+|---|---|---|
+| 218 | Local mode no longer shows a Get Pro button that cannot work | Pass |
+| 219 | It offers “Set up UPI in Settings”, which opens the UPI field | Pass |
+| 220 | With a UPI id saved the button becomes “Pay ₹499 by UPI” | Pass |
+| 221 | Pressing it focuses the reference box (no dead end) | Pass |
+| 222 | The owner can unlock Pro directly on the device | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.

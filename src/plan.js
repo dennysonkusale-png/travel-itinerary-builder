@@ -157,8 +157,11 @@
             '<ul class="plan-list"><li><strong>Unlimited</strong> itineraries</li><li>Every planning tool</li>' +
             '<li>Every export format</li><li>Backups and sharing</li><li>Assistant and voice</li></ul>' +
             (plan.tier === 'pro' ? '<span class="chip ok">Active</span>'
-              : '<button class="btn btn-primary btn-block" data-act="plan-buy">' + APP.ico('wallet') + ' Get Pro' +
-                (serverMode && payments ? '' : '') + '</button>' +
+              : (serverMode && payments
+                  ? '<button class="btn btn-primary btn-block" data-act="plan-buy">' + APP.ico('wallet') + ' Get Pro</button>'
+                  : (APP.upiInfo()
+                      ? '<button class="btn btn-primary btn-block" data-act="plan-pay-upi">' + APP.ico('wallet') + ' Pay ₹' + U.esc(APP.upiInfo().amount) + ' by UPI</button>'
+                      : '<button class="btn btn-primary btn-block" data-act="plan-setup">' + APP.ico('wallet') + ' Set up payment</button>')) +
                 '<p class="tiny muted" style="margin:6px 0 0;text-align:center">' +
                 (plan.trialExpired ? 'Your trips stay readable and exportable.' : 'Keep everything you have built.') + '</p>') +
           '</div>' +
@@ -168,11 +171,16 @@
           if (plan.tier === 'pro') return '';
           if (!upi) {
             return '<div class="card" style="margin-top:14px"><div class="card-head"><h3 style="font-size:.9rem">How to buy</h3></div>' +
-              '<p class="small muted" style="margin:0">No payment method is set up yet. ' +
+              '<p class="small muted" style="margin:0 0 10px">No payment method is set up yet. ' +
               (serverMode
                 ? 'An administrator can issue a licence key or grant Pro from the Admin dashboard.'
-                : 'Set your UPI id in <strong>Settings → Payments</strong> (or ask the owner for a licence key).') +
-              '</p></div>';
+                : 'Add your UPI id in <strong>Settings → Payments</strong> and this screen becomes a one-tap payment.') +
+              '</p>' +
+              (serverMode ? '' :
+                '<div class="row" style="gap:8px"><button class="btn btn-primary" data-act="plan-setup">' + APP.ico('wallet') + ' Set up UPI in Settings</button>' +
+                (APP.isAdmin && APP.isAdmin() ? '<button class="btn" data-act="plan-grant-self">' + APP.ico('star') + ' Unlock Pro as the owner</button>' : '') +
+                '</div>') +
+              '</div>';
           }
           return '<div class="card" style="margin-top:14px"><div class="card-head"><h3 style="font-size:.9rem">Pay ₹' + U.esc(upi.amount) + ' by UPI</h3>' +
             '<span class="spacer"></span><span class="chip">' + U.esc(upi.currency) + '</span></div>' +
@@ -283,9 +291,42 @@
     return checkoutScripts[src];
   }
 
+  APP.actions['plan-setup'] = function () {
+    if (APP.closeModal) APP.closeModal();
+    APP.setRoute('settings');
+    setTimeout(function () {
+      const el = U.byId('upi-id');
+      if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+      APP.toast('Add the UPI id that should receive the payment, then save.', '', 6000);
+    }, 400);
+  };
+
+  APP.actions['plan-pay-upi'] = function () {
+    // the UPI block sits just below the plans — bring it into view and focus the reference box
+    const ref = U.byId('plan-ref');
+    if (ref) { ref.scrollIntoView({ block: 'center' }); ref.focus(); }
+    APP.toast('Pay with the UPI app, then enter the reference number below.', '', 5000);
+  };
+
+  APP.actions['plan-grant-self'] = async function () {
+    // local accounts: the device owner is the administrator
+    const user = AUTH.user;
+    if (!user) return;
+    const rec = await APP.AuthDB.get(user.id);
+    if (!rec) return APP.toast('Account not found.', 'err');
+    rec.plan = { tier: 'pro', since: new Date().toISOString(), source: 'owner' };
+    await APP.AuthDB.put(rec);
+    AUTH.user = rec;
+    if (APP.closeModal) APP.closeModal();
+    APP.renderUserChip && APP.renderUserChip();
+    APP.renderView();
+    APP.toast('Pro unlocked on this device.', 'ok', 5000);
+  };
+
   APP.actions['plan-buy'] = async function (btn) {
     if (AUTH.mode !== 'server') {
-      return APP.toast('Buying needs the online version. Open the site hosted on your server, or ask the administrator for a key.', '', 7000);
+      if (APP.upiInfo()) return APP.actions['plan-pay-upi']();
+      return APP.actions['plan-setup']();
     }
     if (btn) { btn.disabled = true; btn.textContent = 'Opening…'; }
     const restore = function () { if (btn) { btn.disabled = false; btn.innerHTML = APP.ico('wallet') + ' Get Pro'; } };

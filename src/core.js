@@ -535,6 +535,16 @@
   };
 
   /* --------------------------------------------------------------- modals */
+  /** Close the dialog that is on top, if any. */
+  APP.closeModal = function () {
+    const all = document.querySelectorAll('#modal-root .modal-backdrop');
+    if (!all.length) return false;
+    const top = all[all.length - 1];
+    const btn = top.querySelector('[data-close]');
+    if (btn) btn.click(); else top.remove();
+    return true;
+  };
+
   APP.openModal = function (opts) {
     const root = U.byId('modal-root');
     const back = document.createElement('div');
@@ -549,6 +559,7 @@
       '</div>';
     root.appendChild(back);
     const modal = back.querySelector('.modal');
+    modal._close = function () { const b = modal.closest('.modal-backdrop'); if (b) b.remove(); };
     const prevFocus = document.activeElement;
     function close() {
       back.remove();
