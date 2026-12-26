@@ -203,6 +203,29 @@ BUDGET ₹25,000     SPENT SO FAR ₹4,900 (3 entries)     LEFT ₹20,100
   difference for the whole trip.
 - The header chip on each day also shows the day's spend, so you see it without opening Budget.
 
+## The assistant plans whole trips
+
+Ask in the chat (or by voice):
+
+- **“plan 3 days in Goa”**, **“weekend in Manali”**, **“itinerary for Jaipur”**, **“plan 4 days in Udaipur from 12 Jan 2027”**
+- **“plan like my last trip”** — reuses an earlier trip as the template
+
+It builds a complete, editable itinerary in one go: dated days, timed activities with estimated costs and
+map coordinates, a destination on the map, a budget and a packing list — then opens it. **Undo** removes it
+again if you don't like it.
+
+Two sources, in this order:
+
+1. **Your own past visits.** If you have travelled to that place before (matched on city, region or trip
+   title) the new trip is built from that one — your café stop, your timings, your notes — shifted to the
+   new dates. Say *“plan like my last trip”* to reuse the most recent trip to any place.
+2. **The built-in library** of Indian destinations: Goa, Jaipur, Agra, Delhi, Mumbai, Udaipur, Varanasi,
+   Manali, Shimla, Rishikesh, Munnar, Ooty, Darjeeling, Leh, Andaman and Nagpur — each with 6–8 real
+   sights, rough costs, durations and coordinates.
+
+A place it does not know gets a clear answer listing what it can plan, rather than an invented itinerary.
+It is rule-based on purpose: no API key, no network, nothing leaves the device.
+
 ## Photos and memories
 
 - **Add many at once** — pick a whole trip in one go, drag a folder of files onto the page, or use *Take a photo* on the phone.

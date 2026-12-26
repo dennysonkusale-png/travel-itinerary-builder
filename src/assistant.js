@@ -103,7 +103,8 @@
       if (dm) {
         const day = Number(dm[1]);
         const month = MONTHS.indexOf(dm[2]);
-        const year = (trip && trip.departDate ? Number(trip.departDate.slice(0, 4)) : new Date().getFullYear());
+        const ym = new RegExp('\\b' + dm[1] + '(?:st|nd|rd|th)?\\s*' + dm[2] + '[a-z]*\\s+(\\d{4})\\b').exec(t);
+        const year = ym ? Number(ym[1]) : (trip && trip.departDate ? Number(trip.departDate.slice(0, 4)) : new Date().getFullYear());
         const d = new Date(year, month, day);
         if (d.getMonth() !== month) d.setDate(0);
         date = U.iso(d);
@@ -156,6 +157,10 @@
     const text = clean(raw);
     const lower = ' ' + text.toLowerCase() + ' ';
     if (!text) return { intent: 'empty' };
+
+    // a whole trip first: "plan 3 days in Goa", "weekend in Manali", "plan like my last trip"
+    const planHit = parsePlanTrip(text, lower);
+    if (planHit) return planHit;
 
     // navigation
     const nav = /\b(?:open|show|go to|take me to)\s+(?:the\s+)?([a-z \/]+)$/.exec(lower.trim());
@@ -240,6 +245,44 @@
 
     return { intent: 'unknown' };
   };
+
+  /** "plan 3 days in Goa from 12 Jan", "weekend in Manali", "itinerary for Jaipur" */
+  function parsePlanTrip(text, lower) {
+    const likeLast = /\b(like last time|same as last|like my last|last trip|again like)\b/.test(lower);
+    const asksPlan = likeLast || /\b(plan|create|make|build|generate|prepare|suggest|design|arrange)\b/.test(lower) ||
+      /\b(itinerary|holiday|vacation|tour)\b/.test(lower) ||
+      /\b(\d+\s*(day|days|nights?)|weekend)\b/.test(lower);
+    if (!asksPlan) return null;
+    if (/\b(trip|itinerary|holiday|vacation)\b/.test(lower) === false && /\bplan\b/.test(lower) === false) return null;
+
+    // days
+    let days = null;
+    const dm = /(\d{1,2})\s*(day|days|nights?)/.exec(lower);
+    if (dm) days = Math.max(1, Math.min(14, parseInt(dm[1], 10)));
+    if (/\bweekend\b/.test(lower) && !days) days = /long weekend/.test(lower) ? 3 : 2;
+
+    // place: "in <place>", "to <place>", "for <place>", "of <place>"
+    let place = '';
+    const pm = /\b(?:in|to|for|of|at)\s+([a-z][a-z .'-]{2,30}?)(?=\s+(?:from|starting|on|for|with|by|like|same|again|itinerary|trip|holiday|vacation|in|to)\b|\s*$|[,.!?])/.exec(lower);
+    if (pm) place = titleCase(pm[1].trim());
+    if (!place) {
+      // "goa itinerary", "manali trip"
+      const tm = /^\s*([a-z][a-z .'-]{2,30}?)\s+(itinerary|trip|holiday|vacation|tour)\b/.exec(lower);
+      if (tm) place = titleCase(tm[1].trim());
+    }
+    if (likeLast && /^(plan|like|my|last|same|again|the|trip|itinerary)\b/i.test(place || '')) place = '';
+    if (!place && !likeLast) return null;
+    if (/^(a|an|the|my|our|new|some|this|next)$/i.test(place)) return null;
+
+    const when = parseWhen(text, null);
+    return {
+      intent: 'plan_trip',
+      place: place,
+      days: days || 0,
+      startDate: (when && when.date) || '',
+      usePast: likeLast
+    };
+  }
 
   /* ------------------------------------------------------------- execution */
   APP.assistantRun = async function (parsed) {
@@ -374,7 +417,52 @@
     if (parsed.intent === 'help') {
       return { reply: 'I can add activities, expenses and packing items, answer questions about the app, and open any section.<br>' +
         'Try: <em>add sunset at the beach tomorrow 6pm</em> · <em>add 500 rupees for lunch</em> · <em>pack a power bank</em> · ' +
-        '<em>what is planned on day 2</em> · <em>how much have I spent</em> · <em>open budget</em>. Tap the microphone to speak.' };
+        '<em>what is planned on day 2</em> · <em>how much have I spent</em> · <em>open budget</em>.<br>' +
+        'Or plan a whole trip: <em>plan 3 days in Goa</em> · <em>weekend in Manali</em> · <em>plan like my last trip</em>. Tap the microphone to speak.' };
+    }
+
+    if (parsed.intent === 'plan_trip') {
+      const dest = APP.findDestination(parsed.place);
+      let past = APP.pastVisitFor(parsed.place);
+      if (!past && parsed.usePast && !parsed.place) {
+        const withDays = (APP.trips || []).filter(function (t) { return t && (t.days || []).length; });
+        withDays.sort(function (a, b) { return (a.updatedAt || '') < (b.updatedAt || '') ? 1 : -1; });
+        past = withDays[0] || null;
+      }
+      if (!dest && !past) {
+        return { reply: 'I do not know <strong>' + U.esc(parsed.place || 'that place') + '</strong> yet. ' +
+          'Try one of: ' + APP.plannerPlaces().join(' · ') + '.<br>Or say <em>plan like my last trip</em> and I will reuse a trip you already have.' };
+      }
+      try {
+        let trip;
+        let how;
+        if (past && (parsed.usePast || !dest)) {
+          trip = await APP.buildFromPastVisit({ source: past, days: parsed.days || 0, startDate: parsed.startDate || '' });
+          how = 'from your earlier trip “' + U.esc(past.title || 'trip') + '”';
+        } else {
+          trip = await APP.buildItinerary({ dest: dest, days: parsed.days || 0, startDate: parsed.startDate || '' });
+          how = 'from my ' + U.esc(dest.name) + ' plan';
+        }
+        APP.prefs.activeTripId = trip.id;
+        APP.savePrefs();
+        APP.itinDay = (trip.days[0] || {}).id || null;
+        APP.setRoute('itinerary');
+        APP.renderTripSwitch && APP.renderTripSwitch();
+        APP.renderView();
+        const acts = APP.allActivities(trip).length;
+        const est = acts ? (trip.days || []).reduce(function (s, d) { return s + (d.activities || []).reduce(function (x, a) { return x + U.num(a.estCost); }, 0); }, 0) : 0;
+        return {
+          reply: 'Built <strong>' + U.esc(trip.title) + '</strong> — ' + trip.days.length + ' day' + (trip.days.length === 1 ? '' : 's') +
+            ', ' + acts + ' activities, estimated ' + U.money(est, trip.currency) + ' (budget ' + U.money(U.num(trip.budget), trip.currency) + '), ' +
+            how + '. Packing list is started too. Open the Itinerary tab to adjust anything.',
+          undo: async function () {
+            await APP.removeTrip(trip.id);
+            APP.renderView();
+          }
+        };
+      } catch (e) {
+        return { reply: 'I could not build that trip: ' + U.esc(e.message) };
+      }
     }
 
     if (parsed.intent === 'new_trip') {

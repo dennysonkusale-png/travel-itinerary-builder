@@ -357,6 +357,18 @@
 | 230 | An account can be removed | Pass |
 | 231 | Server: config `payments.methods` reaches the plans endpoint | Pass |
 
+### Trip planner in the chat (v3.28.0)
+| # | Check | Result |
+|---|---|---|
+| 232 | “plan 3 days in Goa” / “weekend in Manali” / “itinerary for Jaipur” parse | Pass |
+| 233 | A start date in the sentence is used (12 Jan 2027) | Pass |
+| 234 | A full trip is built: dated days, timed activities, costs, coordinates | Pass |
+| 235 | A packing list and a budget come with it, and the itinerary opens | Pass |
+| 236 | Undo removes the generated trip | Pass |
+| 237 | “plan like my last trip” reuses a past visit, keeping personal edits | Pass |
+| 238 | An unknown place gets a helpful answer, not a fake itinerary | Pass |
+| 239 | Ordinary commands (add sunset …) are not mistaken for planning | Pass |
+
 ## Check by hand (cannot be verified from a Linux container)
 
 1. **Two browsers, one server** — sign in as two different people and confirm neither sees the other's trips, including after a refresh.
